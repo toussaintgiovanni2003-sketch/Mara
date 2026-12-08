@@ -15,8 +15,12 @@
 - [ ] Physical-device and cross-browser testing
 - [ ] Household access and data isolation before wider trials
 
-## Future stages
+## Transport and field validation
 
-1. Validate a Meshtastic adapter with synthetic fixtures and controlled device tests.
-2. Evaluate classification on a larger independent synthetic dataset with human review.
-3. Prototype incident clustering with reproducible inputs and human review.
+See the [five-phase implementation plan](TRANSPORT_PLAN.md) for exit conditions.
+
+1. Simulate transport with durable recipient and human receipts.
+2. Add household membership and verified device pairing.
+3. Verify the Meshtastic adapter with two radios and synthetic reports.
+4. Validate the phone workflow and relay interruptions in a controlled drill.
+5. Benchmark advisory AI and prototype reviewed incident grouping.

@@ -44,3 +44,10 @@
 - Test on physical devices and additional browsers. Browser storage retention and private preview sign-in affect demo access.
 - Review Stage 1 and Stage 2 pull requests. Add household isolation before wider testing.
 - Classification has regression checks but no measured accuracy on an independent evaluation dataset. Meshtastic and incident clustering remain future work.
+
+# Transport Phase 1 development log
+
+- Split transport, membership, bench validation, physical-device testing and AI evaluation into five phases with explicit exit conditions in TRANSPORT_PLAN.md.
+- Implemented a synthetic two-peer simulator with separate SQLite databases, serialized envelopes, idempotent inbox writes and recoverable device and human receipts.
+- All 24 Python tests passed. The simulator showed local save, unchanged sender evidence after receipt loss, recipient storage following replay, and human acknowledgement following restart.
+- The simulated endpoint identity is trusted input from the harness. Household authentication, cryptographic receipt verification and independent radio delivery are pending. The browser demo continues to use Stage 2 server sync.
