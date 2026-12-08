@@ -13,6 +13,10 @@ A submission flows from the browser through FastAPI validation to a parameterize
 
 The classifier scores message text on the server at read time and returns advisory metadata with the model version. Model output lives outside the stored report fields, so changes to the model may change suggestions shown for older messages. The submitted safety status remains the source of record.
 
+## Peer transport simulator
+
+The Phase 1 simulator runs two peers with separate SQLite databases. It serializes a check-in envelope, commits it on the intended peer, and emits a separate receipt only after that commit. On replay, the report's UUID and original envelope ensure the inbox retains one row. Explicit acknowledgement is recorded separately from storage and survives a restart. The sender updates its evidence from return messages, and a delayed storage receipt cannot erase a human acknowledgement. The simulator supplies endpoint identity; production authentication, radio transport, and browser integration are later phases. See the [transport plan](TRANSPORT_PLAN.md).
+
 ## Future boundaries
 
 - **Meshtastic** can use a transport adapter with explicit payload encoding, size limits and separate relay acknowledgements. Preserve the original report identity during retransmission.
