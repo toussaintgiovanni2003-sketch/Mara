@@ -1,0 +1,17 @@
+# Dependencies and licensing
+
+The dependency manifests list the directly installed tools. Compatible transitive versions are resolved by pip. Consult installed distribution metadata and bundled license files for the resolved versions.
+
+| Dependency | Use | License |
+| --- | --- | --- |
+| [CPython](https://docs.python.org/3/license.html) | Python runtime and standard library | PSF License |
+| [SQLite](https://sqlite.org/copyright.html) | Embedded database accessed through `sqlite3` | Public domain |
+| [FastAPI](https://github.com/fastapi/fastapi) | API routing and validation integration | MIT |
+| [Pydantic](https://github.com/pydantic/pydantic) | Data models and request validation | MIT |
+| [Starlette](https://github.com/Kludex/starlette) | ASGI and static-file support via FastAPI | BSD-3-Clause |
+| [Uvicorn](https://github.com/Kludex/uvicorn) | ASGI server | BSD-3-Clause |
+| [HTTPX2](https://github.com/pydantic/httpx2) | Test client dependency | BSD-3-Clause |
+| [pytest](https://github.com/pytest-dev/pytest) | Test runner | MIT |
+| [actions/checkout](https://github.com/actions/checkout) and [actions/setup-python](https://github.com/actions/setup-python) | GitHub Actions setup | MIT |
+
+The UI uses system fonts and repository-owned assets.
