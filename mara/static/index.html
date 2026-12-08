@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#162e29">
+  <title>Family safety check-in · MaRa</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell masthead-inner"><span class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-3.5 7-9V6l-7-3-7 3v6c0 5.5 7 9 7 9Z"/><path d="m9 12 2 2 4-4"/></svg></span>MaRa</span><span class="prototype">ATLAS prototype</span></div>
+  </header>
+  <main class="shell">
+    <section class="intro" aria-labelledby="title">
+      <h1 id="title">Family safety check-in</h1>
+      <p>Record a safety update and see recent check-ins on this server.</p>
+      <div class="notice"><strong>Practice mode.</strong> Use fictional details only. Reports are saved to this server. No alerts are sent and emergency services are never contacted.</div>
+    </section>
+    <div class="layout">
+      <section class="panel" aria-labelledby="form-title">
+        <h2 id="form-title">New check-in</h2>
+        <form id="report-form">
+          <label for="name">Display name</label>
+          <input id="name" name="name" placeholder="e.g. Sample Household" maxlength="80" required>
+          <fieldset>
+            <legend>Safety status</legend>
+            <div class="choices">
+              <label class="choice safe"><input type="radio" name="status" value="safe" required><span><b>Safe</b><small>Everyone is okay</small></span></label>
+              <label class="choice help"><input type="radio" name="status" value="need_help" required><span><b>Need Help</b><small>Assistance needed</small></span></label>
+              <label class="choice sos"><input type="radio" name="status" value="sos" required><span><b>SOS</b><small>Urgent situation</small></span></label>
+            </div>
+          </fieldset>
+          <label for="message">Message <span class="optional">(optional)</span></label>
+          <textarea id="message" name="message" rows="4" maxlength="500" placeholder="Add a short, fictional update"></textarea>
+          <button type="submit">Save check-in</button>
+          <p id="save-feedback" class="feedback" role="status"></p>
+        </form>
+      </section>
+      <section class="panel history" aria-labelledby="history-title">
+        <div class="history-heading"><h2 id="history-title">Recent check-ins</h2><button type="button" id="refresh" class="secondary">Refresh</button></div>
+        <p id="history-feedback" role="status">Loading check-ins…</p>
+        <ul id="reports"></ul>
+      </section>
+    </div>
+  </main>
+  <footer class="shell">MaRa · ATLAS disaster resilience project</footer>
+</body>
+</html>
