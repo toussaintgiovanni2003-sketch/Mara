@@ -19,6 +19,12 @@ class ReportInput(BaseModel):
     message: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
 
 
+class Classification(BaseModel):
+    category: str
+    model_version: str
+
+
 class Report(ReportInput):
     id: int = Field(gt=0)
     created_at: datetime
+    classification: Classification | None = None

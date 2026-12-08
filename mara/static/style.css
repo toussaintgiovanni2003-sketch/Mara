@@ -66,3 +66,9 @@ footer { padding-block: 24px; font-size: .85rem; }
   .intro { padding-top: 30px; }
 }
 @media (max-width: 420px) { .choices { grid-template-columns: 1fr; } }
+.outbox { border-top: 1px solid var(--border); margin-top: 22px; padding-top: 16px; }
+.outbox h3 { margin: 0; font-size: 1rem; }
+#sync-feedback { color: var(--muted); margin-top: 8px; }
+#pending-reports { list-style: none; padding: 0; margin: 0; }
+#pending-reports li { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 8px; overflow-wrap: anywhere; }
+.classification { font-size: .8rem; margin-top: 5px; color: var(--muted); }

@@ -16,7 +16,8 @@
     <section class="intro" aria-labelledby="title">
       <h1 id="title">Family safety check-in</h1>
       <p>Record a safety update and see recent check-ins on this server.</p>
-      <div class="notice"><strong>Practice mode.</strong> Use fictional details only. Reports are saved to this server. No alerts are sent and emergency services are never contacted.</div>
+      <div class="notice"><strong>Practice mode.</strong> Use fictional details only. Offline check-ins wait in this browser until they can sync to the server. No alerts are sent and emergency services are never contacted.</div>
+      <p id="offline-feedback" role="status"></p>
     </section>
     <div class="layout">
       <section class="panel" aria-labelledby="form-title">
@@ -42,6 +43,11 @@
         <div class="history-heading"><h2 id="history-title">Recent check-ins</h2><button type="button" id="refresh" class="secondary">Refresh</button></div>
         <p id="history-feedback" role="status">Loading check-ins…</p>
         <ul id="reports"></ul>
+        <div class="outbox" aria-labelledby="outbox-title">
+          <div class="history-heading"><h3 id="outbox-title">Pending sync</h3><button type="button" id="sync" class="secondary">Sync now</button></div>
+          <p id="sync-feedback" role="status"></p>
+          <ul id="pending-reports"></ul>
+        </div>
       </section>
     </div>
   </main>

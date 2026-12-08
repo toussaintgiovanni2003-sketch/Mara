@@ -15,3 +15,5 @@ The dependency manifests list the directly installed tools. Compatible transitiv
 | [actions/checkout](https://github.com/actions/checkout) and [actions/setup-python](https://github.com/actions/setup-python) | GitHub Actions setup | MIT |
 
 The UI uses system fonts and repository-owned assets.
+
+Stage 2 classification uses Python standard-library modules and synthetic examples included with MaRa. It introduces no external model, inference service or third-party model license.
