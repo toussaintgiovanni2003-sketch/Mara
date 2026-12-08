@@ -2,7 +2,7 @@
 
 MaRa is an ATLAS open-source disaster resilience project focused on family safety, community coordination and emergency communication when conventional telecommunications fail.
 
-Stage 1 is a family safety check-in prototype. Safe, Need Help and SOS are report labels. Submitting a report saves it to SQLite on the server. Reports generate no alerts, and the prototype provides no emergency dispatch. Use synthetic data only.
+MaRa is currently a family safety check-in prototype. Safe, Need Help and SOS are report labels. Submitting a report saves it to SQLite on the server. Reports generate no alerts, and the prototype provides no emergency dispatch. Use synthetic data only.
 
 ## Run locally
 
@@ -17,13 +17,13 @@ python -m uvicorn mara.main:app --host 127.0.0.1 --port 8000
 
 On Windows PowerShell, create the environment with `py -3.11 -m venv .venv` and activate it with `.venv\Scripts\Activate.ps1`.
 
-Visit [the check-in interface](http://127.0.0.1:8000/) or [interactive API documentation](http://127.0.0.1:8000/docs). The database defaults to `data/mara.sqlite3`. Set `MARA_DB_PATH` to use another file. The server needs write access to that file and its directory. Stage 1 has no account or household separation. Keep it local or behind a private preview and use fictional data.
+Visit [the check-in interface](http://127.0.0.1:8000/) or [interactive API documentation](http://127.0.0.1:8000/docs). The database defaults to `data/mara.sqlite3`. Set `MARA_DB_PATH` to use another file. The server needs write access to that file and its directory. The prototype has no account or household separation. Keep it local or behind a private preview and use fictional data.
 
 ## Reports API
 
 | Method and path | Behavior |
 | --- | --- |
-| `POST /api/reports` | Stores a report and returns HTTP 201 with its ID and UTC timestamp |
+| `POST /api/reports` | Stores a report and returns HTTP 201 with its ID and UTC timestamp. Accepts an optional UUID in the `Idempotency-Key` header. |
 | `GET /api/reports` | Lists reports newest first, with `limit` from 1–100 (default 25) and optional exclusive `before_id` cursor |
 
 Example request body:
@@ -33,6 +33,18 @@ Example request body:
 ```
 
 Accepted statuses are `safe`, `need_help` and `sos`. Names are trimmed and must be 1–80 characters. Optional messages are trimmed and limited to 500 characters. Invalid payloads or query parameters return HTTP 422.
+
+Repeated requests with the same key and validated fields return the original report with HTTP 200. Reusing a key with different fields returns HTTP 409.
+
+## Try offline sync and AI suggestions
+
+1. Open the check-in page while connected over HTTPS or localhost. This lets the browser cache the app for offline reopening.
+2. Disconnect, reload the page, and save a fictional check-in, such as “Need bottled water and food supplies.” It appears under **Pending sync**.
+3. Reconnect. The browser retries automatically while the app is open, and **Sync now** retries manually. A server confirmation removes the pending entry and makes the report visible to other devices connected to the same server.
+
+Pending reports are stored in that browser profile. Clearing site data or discarding a pending item removes the local copy. Recent server history and AI suggestions require a connection to the MaRa server. Offline use depends on browser storage and a successful first visit. There is no background delivery when the page is closed.
+
+The server runs an advisory, English-language Naive Bayes classifier trained on a small set of synthetic examples in this repository. It can suggest check-in, supplies, shelter, transport or health, and abstains on sparse or ambiguous input. Suggestions leave the submitted safety status intact. They are unvalidated for real emergencies. Set `MARA_CLASSIFICATION=0` to disable suggestions. No external AI service, model download or API key is required.
 
 ## Tests
 

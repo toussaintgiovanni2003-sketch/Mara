@@ -1,6 +1,6 @@
 # Architecture
 
-MaRa Stage 1 is a single FastAPI process backed by a SQLite file. The same origin serves static HTML, CSS and JavaScript plus the JSON API. Assets ship with the repository and use system fonts. A browser still needs a connection to the MaRa server to save and read reports.
+MaRa Stage 1 is a single FastAPI process backed by a SQLite file. The same origin serves static HTML, CSS and JavaScript plus the JSON API. Assets ship with the repository and use system fonts. The browser can queue reports offline. Server history and confirmation require a connection to MaRa.
 
 | Component | Responsibility |
 | --- | --- |
@@ -9,13 +9,14 @@ MaRa Stage 1 is a single FastAPI process backed by a SQLite file. The same origi
 | `mara/storage.py` | SQLite schema, committed inserts and cursor-based history reads |
 | `mara/static/` | Check-in form, save feedback and recent history |
 
-A submission flows from the browser through FastAPI validation to a parameterized SQLite insert. Each operation uses its own connection. The transaction commits before HTTP 201 is returned. Reports contain a server-local integer ID, display name, status, message and timezone-aware UTC timestamp. The browser renders report text via DOM text nodes. A failed or interrupted response may leave the browser unsure whether a write committed, so the UI tells the user to refresh before retrying.
+A submission flows from the browser through FastAPI validation to a parameterized SQLite insert. Each operation uses its own connection. The transaction commits before HTTP 201 is returned. Reports contain a server-local integer ID, display name, status, message and timezone-aware UTC timestamp. The browser renders report text via DOM text nodes. Browser submissions are saved to local storage before posting and carry a UUID in the `Idempotency-Key` header. A unique SQLite index lets concurrent retries return the same committed row. Existing databases gain a nullable request ID inside a startup transaction. A service worker caches the application shell after the first successful visit. It leaves API responses uncached.
+
+The classifier scores message text on the server at read time and returns advisory metadata with the model version. Model output lives outside the stored report fields, so changes to the model may change suggestions shown for older messages. The submitted safety status remains the source of record.
 
 ## Future boundaries
 
-- **Offline messaging** can add a client-side outbox with durable client-generated IDs and server-side deduplication. Define sync acknowledgements and retries independently of successful local writes.
 - **Meshtastic** can use a transport adapter with explicit payload encoding, size limits and separate relay acknowledgements. Preserve the original report identity during retransmission.
-- **AI classification** can process stored reports asynchronously and write model output with provenance as separate metadata. Keep the submitted status authoritative.
+- **Classification evaluation** can add independent synthetic benchmarks and reviewed, versioned predictions if an auditable history is needed.
 - **Incident clustering** can consume stored reports and classification metadata through a read interface and persist cluster membership separately.
 
 Before a multi-user pilot, design access and household isolation, retention, migrations, and authentication. Keep Stage 1 to private practice environments.

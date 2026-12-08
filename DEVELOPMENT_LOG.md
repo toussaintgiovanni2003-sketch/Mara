@@ -24,3 +24,23 @@
 
 - Review the license proposal and Stage 1 pull request.
 - Review Stage 1 before starting the next stage. Prioritize household access and offline deduplication before wider trials.
+
+# Stage 2 development log
+
+## Completed
+
+- Added a browser outbox and cached app shell. A queued report stays in the originating browser until SQLite confirms it or the user discards it.
+- Added transactional migration and UUID-based retry deduplication while retaining support for existing reports and API callers.
+- Added an advisory Naive Bayes text classifier with five categories, abstention for weak matches, a model version and a server-side disable switch. Training examples are synthetic.
+
+## Verification
+
+- All 19 API and model tests passed on Python 3.11, including concurrent replay, conflict rejection and migration from Stage 1.
+- Headless Chromium reopened the app offline, saved a fictional check-in, and retained it across reload. Reconnection synced one record. A replay returned the original ID and a second session saw the same report with its Supplies suggestion.
+- The browser test surfaced a premature sync attempt under simulated offline mode. The outbox now waits when the browser reports it is offline and retries on reconnection.
+
+## Outstanding
+
+- Test on physical devices and additional browsers. Browser storage retention and private preview sign-in affect demo access.
+- Review Stage 1 and Stage 2 pull requests. Add household isolation before wider testing.
+- Classification has regression checks but no measured accuracy on an independent evaluation dataset. Meshtastic and incident clustering remain future work.
