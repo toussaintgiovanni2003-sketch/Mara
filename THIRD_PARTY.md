@@ -17,3 +17,5 @@ The dependency manifests list the directly installed tools. Compatible transitiv
 The UI uses system fonts and repository-owned assets.
 
 Stage 2 classification uses Python standard-library modules and synthetic examples included with MaRa. It introduces no external model, inference service or third-party model license.
+
+The signed peer prototype uses [cryptography](https://github.com/pyca/cryptography) for Ed25519. The upstream project offers Apache-2.0 or BSD-3-Clause licensing. Android compilation uses the [Android SDK Build Tools](https://developer.android.com/tools/releases/build-tools) and a JDK. The practice APK uses Android platform APIs and MaRa’s exported model counts without bundling the Python runtime.

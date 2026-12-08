@@ -51,3 +51,11 @@
 - Implemented a synthetic two-peer simulator with separate SQLite databases, serialized envelopes, idempotent inbox writes and recoverable device and human receipts.
 - All 24 Python tests passed. The simulator showed local save, unchanged sender evidence after receipt loss, recipient storage following replay, and human acknowledgement following restart.
 - The simulated endpoint identity is trusted input from the harness. Household authentication, cryptographic receipt verification and independent radio delivery are pending. The browser demo continues to use Stage 2 server sync.
+
+# Transport Phase 2 and Android practice build
+
+- Implemented a simulator-only household trust boundary using manually verified Ed25519 public-key fingerprints, a persistent device allowlist, signed packets and local revocation. Packets bind the household ID to the signature.
+- Added an Android 8.0+ native practice app with local SQLite, Safe / Need Help / SOS, and on-device advisory inference using exported counts from the Python model. The package requests no network, location or radio permissions.
+- Added a reproducible APK build procedure and an Android UI design prompt centered on the household roster and confirmed evidence.
+- All 28 Python tests passed, including signature tampering, cross-household rejection, and persistent revocation. Built the debug APK with Android SDK tools 35.0.0 and verified APK signing, alignment, manifest, and the packaged model asset.
+- Physical installation, browser/API household isolation, automatic roster distribution, payload confidentiality, and radio integration remain pending. The APK demo is local to one phone.

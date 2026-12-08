@@ -2,3 +2,8 @@
 __pycache__/
 .pytest_cache/
 data/
+
+/android/build/
+*.apk
+*.apk.idsig
+*.keystore
