@@ -16,9 +16,11 @@
 
 - Python 3.11.18, fresh dependency installation, and `python -m pytest -q` passed all 15 tests.
 - Headless Chromium checked widths of 320, 390, 768 and 1440 pixels without horizontal overflow. A synthetic SOS submission appeared in history after reload and markup in the message displayed as plain text.
-- The Cloud preview responded on port 3000 with the check-in interface.
+- The private Cloud preview responded on port 3000 with the check-in interface.
+- An isolated phone-sized browser session saved a synthetic Safe report and saw it after reload. An isolated desktop session saw that report after refresh, saved a synthetic Need Help report, and the phone-sized session saw the second report after refresh. Both sessions used the same MaRa server. Physical devices and offline synchronization still need separate validation.
+- The Stage 1 pull request opened successfully and its initial GitHub Actions test run passed.
 
 ## Outstanding and next steps
 
-- Review the license proposal and verify the GitHub Actions run on the pull request.
+- Review the license proposal and Stage 1 pull request.
 - Review Stage 1 before starting the next stage. Prioritize household access and offline deduplication before wider trials.
