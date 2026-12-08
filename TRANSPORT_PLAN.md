@@ -23,3 +23,9 @@ The command uses two temporary SQLite databases and an in-process simulator. It 
 The simulator checks packet identity against a trusted endpoint supplied by the test harness. Cryptographic identity and household authorization belong to Phase 2. The JSON envelope is a logical simulator format. Phase 3 will measure a separate compact wire encoding and add an airtime-aware retry schedule. The prototype can reconstruct a receipt from the committed inbox row after a restart. The simulator exposes candidate receipts for replay until expiry. A real adapter needs a bounded policy for requesting and retrying those receipts.
 
 [Meshtastic routing and documented ACK behavior](https://meshtastic.org/docs/overview/mesh-algo/) · [Meshtastic Python SDK](https://github.com/meshtastic/python) · [MeshCore](https://github.com/meshcore-dev/MeshCore)
+
+## Phase 2 progress
+
+The signed simulator layer pairs devices by manually verified Ed25519 public-key fingerprints and persists its allowlist in SQLite. Each signature binds the serialized packet to the local household ID. The receiving peer rejects packets from unknown or locally revoked keys before applying a report or receipt. Revocation takes effect on each peer that receives the roster change. It cannot erase history from a disconnected device.
+
+This is an authenticated simulator prototype. It does not encrypt payloads, implement browser/API household access, provision production signing keys, or distribute roster changes automatically. The Android standalone practice APK exercises a single phone locally while mobile pairing and radio work continue.
