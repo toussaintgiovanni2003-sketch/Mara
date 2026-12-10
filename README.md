@@ -21,7 +21,7 @@ Visit [the check-in interface](http://127.0.0.1:8000/) or [interactive API docum
 
 ## Community handoff beta
 
-The offline exercise CLI sorts fictional reports and drafts follow-up checks from a versioned synthetic playbook. See the [Caribbean research, framework and beta instructions](COMMUNITY_BETA.md).
+The offline exercise CLI sorts fictional reports and drafts follow-up checks from a versioned synthetic playbook. See the [Caribbean research, framework and beta instructions](COMMUNITY_BETA.md) and the [RESILIENT-TT competition proposal and dashboard](RESILIENT_TT.md).
 
 ## Android practice app
 

@@ -35,6 +35,7 @@ class SiteReport(ExerciseModel):
 class Exercise(ExerciseModel):
     mode: Literal["exercise"]
     as_of: AwareDatetime
+    expected_sites: Annotated[list[Identifier], Field(max_length=100)] = Field(default_factory=list)
     reports: Annotated[list[SiteReport], Field(max_length=200)]
 
 
@@ -134,10 +135,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reports", type=Path, required=True)
     parser.add_argument("--playbook", type=Path, required=True)
+    parser.add_argument("--format", choices=("json", "html"), default="json")
     args = parser.parse_args()
     exercise = Exercise.model_validate_json(args.reports.read_bytes())
     playbook = Playbook.model_validate_json(args.playbook.read_bytes())
-    print(json.dumps([draft.model_dump(mode="json") for draft in draft_exercise(exercise, playbook)], indent=2))
+    drafts = draft_exercise(exercise, playbook)
+    if args.format == "html":
+        from .community_dashboard import render_dashboard
+
+        print(render_dashboard(exercise, drafts))
+    else:
+        print(json.dumps([draft.model_dump(mode="json") for draft in drafts], indent=2))
 
 
 if __name__ == "__main__":

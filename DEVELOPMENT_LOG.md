@@ -73,3 +73,10 @@
 - Added a local CLI that combines the existing synthetic classifier and explicit reporting rules with a versioned exercise playbook. It preserves source entries, flags a stale observation and an unclear SOS for review, and generates draft checklists without publishing or sending messages.
 - The three-site scenario processed seven entries into six drafts. Automated coverage includes duplicate and conflicting IDs, stale and future timestamps, invalid live mode, and provenance.
 - Prepared a synthetic competition video. Agency SOP validation, an independent AI benchmark, a physical-radio trial and partner adoption remain pending.
+
+# RESILIENT-TT submission refinement
+
+- Compared community flood handoffs with distinct drought and water, coastal adaptation and environmental-health opportunities using public Caribbean sources. Framed new workflow gaps as hypotheses.
+- Added a self-contained exercise dashboard for recent, stale, unverified and missing site updates. Review cards retain source reports, classification provenance and playbook version.
+- The competition fixture now distinguishes an expected site where no report arrived from another site with an old report. The full drill remains synthetic.
+- All 37 tests passed. Chromium verified responsive layout at 320, 390 and 1440 pixels, expandable evidence on a replay, separate missing and stale roster states, and no external requests from the HTML screen.

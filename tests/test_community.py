@@ -60,3 +60,37 @@ def test_rejects_nonexercise_mode_and_naive_timestamps(drill):
     report = exercise.reports[0].model_dump() | {"observed_at": "2026-09-17T10:05:00"}
     with pytest.raises(ValidationError):
         SiteReport.model_validate(report)
+
+
+def test_dashboard_distinguishes_current_stale_and_missing_sites(drill):
+    from mara.community_dashboard import render_dashboard, site_coverage
+
+    exercise, playbook = drill
+    drafts = draft_exercise(exercise, playbook)
+    rows = {row.site: row for row in site_coverage(exercise, drafts)}
+    assert rows["poui-community-hall"].state == "missing"
+    assert rows["poui-community-hall"].report_id is None
+    assert rows["tamarind-learning-centre"].state == "stale"
+    assert rows["tamarind-learning-centre"].report_id == "SR-05"
+    assert rows["cedar-church"].state == "reported"
+    assert rows["cedar-church"].report_id == "SR-06"
+    page = render_dashboard(exercise, drafts)
+    assert "No report received" in page
+    assert 'href="#report-SR-05"' in page
+
+
+def test_dashboard_escapes_source_text_and_flags_future_only_site(drill):
+    from mara.community_dashboard import render_dashboard, site_coverage
+
+    exercise, playbook = drill
+    future = exercise.reports[5].model_copy(update={
+        "text": "<script>alert(42)</script>",
+        "observed_at": exercise.as_of.replace(hour=12),
+    })
+    exercise = exercise.model_copy(update={"reports": [future]})
+    drafts = draft_exercise(exercise, playbook)
+    rows = {row.site: row for row in site_coverage(exercise, drafts)}
+    assert rows["tamarind-learning-centre"].state == "verify"
+    page = render_dashboard(exercise, drafts)
+    assert "<script>" not in page
+    assert "&lt;script&gt;alert(42)&lt;/script&gt;" in page
