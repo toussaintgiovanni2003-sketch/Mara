@@ -29,5 +29,19 @@
     }
   },
   "model": "qwen3:4b",
-  "privacy_model_enabled": false
+  "privacy_model_enabled": false,
+  "syndrome_rules": [
+    {
+      "version": "exercise-fever-v1",
+      "source": "health-example",
+      "area": "example-district",
+      "indicator": "fictional-fever",
+      "case_definition": "exercise-v1",
+      "cohort_version": "clinic-cohort-v1",
+      "baseline_weeks": 4,
+      "min_coverage": 0.8,
+      "min_rate_per_1000": 30,
+      "baseline_ratio": 1.5
+    }
+  ]
 }

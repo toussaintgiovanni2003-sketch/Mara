@@ -56,6 +56,8 @@ Review decisions and correction notes are recorded for evaluation. There is no a
 
 For local model installation and an opt-in runtime test, see [LOCAL_QWEN.md](LOCAL_QWEN.md).
 
+See [SYNDROMIC_SURVEILLANCE.md](SYNDROMIC_SURVEILLANCE.md) for the data-quality checks, exercise-only threshold logic and health export contracts.
+
 ## Verification scope
 
 Run `python -m pytest -q`. Unit and integration tests cover source roles, deduplication, small counts, separate verification and planning approval, forecast normalization, radio ID and time semantics, scoped procedure retrieval, resource blockers, and rejecting fabricated model references. The deployed model, live health and WhatsApp feeds, operational authorization, and hardware remain separate validation tasks.

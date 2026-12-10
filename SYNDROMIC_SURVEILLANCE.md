@@ -1,0 +1,40 @@
+# Data quality and exercise syndromic screening
+
+This feature supports **aggregate symptom reporting**. Counts represent reported symptom encounters under a listed case definition and cohort version. They do not establish a diagnosis, an outbreak or the cause of a change. No live health reporting system is connected. Use fictional inputs until an authorized health-data owner approves the cohort, purpose, release policy and integration.
+
+## Weather quality
+
+The area view reports future source timestamps, expired records, unknown rainfall intervals, values outside broad exercise plausibility bands, conflicting revisions and disagreement between comparable forecasts. A comparison requires matching area, metric, forecast/observation type, UTC validity time, and rainfall accumulation interval. It uses the latest issue per registered source. If that issue has conflicting values, the source is flagged and excluded from the cross-feed comparison. The illustrative disagreement tolerances are 3 °C for temperature and 10 mm for hourly rainfall. The planning brief exposes weather quality issues and withholds future, implausible, conflicting-revision or unknown-interval records from its evidence pool. Comparable feeds that disagree remain visible for separate review. Neither agreement nor an absence of flags establishes accuracy. Two sources may reuse the same underlying model.
+
+Before operational verification, record the geospatial meaning of the area, units, issue and valid times, source authority, model/version or station, accumulation interval, and dependence on other providers. Verify accuracy against quality-controlled observations using matching spatial and temporal support. Compare bias and error on held-out periods including severe events. The prototype does not estimate local forecast accuracy or issue weather warnings. [WMO guidance on weather forecast verification](https://community.wmo.int/en/activity-areas/verification)
+
+## Symptom threshold analysis
+
+- Define an approved symptom indicator, case-definition version, eligible-encounter denominator, expected reporting sites and cohort version before running a rule. Use the rate only within the same source, area, definition and cohort. A cohort change requires a new version. The ISO week uses UTC for this exercise.
+- Use the latest closed week and the immediately preceding configured weeks. All must have an unambiguous verified report, available count and denominator, and complete enough reporting for the rule. Expired current reports block screening. Reviewers can verify older closed health weeks for the historical baseline after their current-use window ends. The planning assistant still excludes expired evidence.
+- A missing, suppressed, pending, expired or ambiguously revised current week does not become a zero or an all-clear. Resolve conflicting submissions by withdrawing the superseded record and verifying the accepted correction. Changes must remain in the audit record.
+- Compute cases per 1,000 eligible encounters and compare against the larger of the exercise rate floor or the historical median times the configured multiplier. The fictional example uses a four-week baseline, minimum site coverage of 80%, a floor of 30 per 1,000 and a 1.5× median multiplier. The result is **review signal**, **below exercise threshold**, or **insufficient data**. These figures are demonstrations, not recommended thresholds.
+- A reviewer should investigate recording changes, denominator and catchment shifts, school or clinic closures, seasonality, duplicates and reporting delay. Compare exercise signals to analyst-verified outcomes in held-out weeks. Measure missed signals, false review burden, lead time and equity effects before considering broader use. Established outbreak models such as WHO dengue EWARS are separate epidemiological tools with their own data requirements. [WHO dengue EWARS](https://www.who.int/publications/i/item/9789241514354)
+
+The private dashboard area lookup calls `GET /api/surveillance/{area}`. It shows threshold criteria, evidence IDs and the reason screening was withheld. The weather review uses up to 150 recent records. The separate health history cap fails closed when exceeded. The screening endpoint has no alert sender, patient intake, or automated agent escalation.
+
+## Integration contracts
+
+Both adapters run at the health data custodian or against a custodian-approved **aggregate-only HTTPS** endpoint. Authentication is supplied through an environment variable. This code does not query patient charts or execute arbitrary AQL. Source releases below the profile minimum become a suppressed state before submission. The count and encounter denominator are both omitted. These guards do not replace an approved disclosure-control policy.
+
+- **OpenEMR / FHIR R4:** Use a local, approved summary measure workflow to export a complete, unstratified `MeasureReport`. The exercise adapter requires the registered measure canonical URL, one group with a numerator and denominator, a date, and inclusive Monday and Sunday period boundaries at date precision. Supply reporting and expected site counts separately. The adapter rejects subject references, contained and evaluated resources, reporter references and stratification. OpenEMR FHIR support alone does not mean its instance produces this measure or exposes a specific aggregate endpoint. [OpenEMR FHIR](https://github.com/openemr/openemr/blob/master/FHIR_README.md) · [FHIR R4 MeasureReport](https://hl7.org/fhir/R4/measurereport.html)
+- **openEHR:** Use a stored, custodian-approved aggregate AQL query or its released results. Return exactly the named columns `reporting_period`, `issued_at`, `count`, `encounters`, `reporting_sites` and `expected_sites`. The adapter rejects extra columns such as an EHR or patient ID. It does not assume an off-the-shelf AQL exists for a specific template. [openEHR AQL specification](https://specifications.openehr.org/releases/QUERY/latest/AQL.html)
+
+```sh
+python -m mara.hub.connectors --hub http://127.0.0.1:3000 \
+  --source health-example --token-env MARA_HEALTH_TOKEN \
+  health-export report.json --format fhir \
+  --profile examples/coordination/health-profile.json --reporting-sites 4 --expected-sites 5
+
+python -m mara.hub.connectors --hub http://127.0.0.1:3000 \
+  --source health-example --token-env MARA_HEALTH_TOKEN \
+  health-export https://aggregate-endpoint.example.invalid/weekly-export --format openehr \
+  --profile examples/coordination/health-profile.json --export-token-env HEALTH_EXPORT_BEARER
+```
+
+Use reliable source-specific release profiles and an operator-managed schedule. Health and forecast data may be reviewed together as context in the coordination hub. This feature does not let Qwen invent thresholds, reset missing counts, diagnose illness, or turn a review signal into a public warning.

@@ -1,0 +1,10 @@
+{
+  "area": "example-district",
+  "indicator": "fictional-fever",
+  "case_definition": "exercise-v1",
+  "cohort_version": "clinic-cohort-v1",
+  "hazard": "other",
+  "fhir_measure": "https://example.invalid/Measure/fictional-fever-v1",
+  "minimum_release": 11,
+  "validity_days": 14
+}

@@ -20,3 +20,4 @@ summary{cursor:pointer;font-weight:700}.row{display:flex;gap:7px;flex-wrap:wrap}
 @media(max-width:760px){.columns{grid-template-columns:1fr}}@media(max-width:380px){.shell{width:calc(100% - 24px)}}
 #option-editor{margin-top:14px}.option-fields{border:1px solid #d5e1da;border-radius:9px;margin:10px 0;padding:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px}
 .option-fields input,.option-fields select{display:block;margin-top:4px}.option-fields button{align-self:end}
+#surveillance-panel{margin:14px 0}#surveillance{margin:10px 0}#quality-results p{margin:.42em 0;overflow-wrap:anywhere}

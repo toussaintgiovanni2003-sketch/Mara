@@ -22,6 +22,15 @@
       <div id="counts" class="metrics"></div>
       <p class="meta" id="model-status"></p>
       <details class="panel"><summary>Source watch</summary><div id="watch"></div></details>
+      <section class="panel" id="surveillance-panel">
+        <h2>Data quality and symptom signals</h2>
+        <p class="meta">Exercise thresholds support review. Feed disagreement and symptom counts cannot establish accuracy or a diagnosis.</p>
+        <form id="surveillance" class="form-row">
+          <div><label for="quality-area">Surveillance area code</label><input id="quality-area" name="area" required maxlength="96" placeholder="e.g. example-district"></div>
+          <button class="secondary" type="submit">Check area</button>
+        </form>
+        <div id="quality-results"></div>
+      </section>
       <form id="draft" class="panel">
         <h2>New planning brief</h2>
         <div class="form-row">

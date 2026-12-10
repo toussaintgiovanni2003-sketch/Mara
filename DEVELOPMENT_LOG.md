@@ -102,3 +102,11 @@
 - Added authenticated installed/unavailable status and bounded evidence and procedure aliases. Each draft task identifies whether Qwen or rules produced it. Rules-based cross-source checks remain visible when the model drafts only one task.
 - The first live pass produced a valid cited planning suggestion. It misclassified a fictional email as a general identifier; deterministic contact handling continued to cover it. Clarified the model label definitions and reran both opt-in tests.
 - Final live smoke passed. On this CPU host the fictional planning case took 52.0 seconds, produced three cited tasks across rules and Qwen, and recorded a separate human approval. The privacy model returned the expected controlled contact-risk flag. Chromium verified the authenticated model status. The test did not estimate production accuracy, latency percentiles, or privacy recall.
+
+# Weather quality and aggregate syndromic surveillance
+
+- Added weather plausibility, validity, accumulation-window and cross-source disagreement checks. The planning brief excludes blocked weather inputs and reports unresolved flags.
+- Added episode-independent exercise screening of verified closed-week aggregate symptom rates, with fixed cohort and definition versions, reporting coverage, denominator checks and evidence-linked thresholds.
+- Added source-side adapters for an approved FHIR summary MeasureReport and an aggregate openEHR AQL result. Patient-level input is outside the contract. Small released counts are suppressed at the source and never enter the hub through these adapters.
+- Corrected verification of expired health aggregates for the historical baseline while continuing to exclude them from current planning evidence.
+- The default suite passed 67 tests. Chromium verified a fictional health review signal and disagreements between matched weather feeds. No health reporters, clinical feeds, or operational thresholds were connected.
