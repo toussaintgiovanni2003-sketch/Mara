@@ -19,6 +19,10 @@ On Windows PowerShell, create the environment with `py -3.11 -m venv .venv` and 
 
 Visit [the check-in interface](http://127.0.0.1:8000/) or [interactive API documentation](http://127.0.0.1:8000/docs). The database defaults to `data/mara.sqlite3`. Set `MARA_DB_PATH` to use another file. The server needs write access to that file and its directory. The prototype has no account or household separation. Keep it local or behind a private preview and use fictional data.
 
+## Disaster coordination hub
+
+The private [coordination hub](COORDINATION_HUB.md) accepts weather, aggregate health, and community evidence. It supports operator verification, scoped procedure retrieval, local AI-assisted drafting, and planning review alongside the MaRa receiver.
+
 ## Community handoff beta
 
 The offline exercise CLI sorts fictional reports and drafts follow-up checks from a versioned synthetic playbook. See the [Caribbean research, framework and beta instructions](COMMUNITY_BETA.md) and the [RESILIENT-TT competition proposal and dashboard](RESILIENT_TT.md).

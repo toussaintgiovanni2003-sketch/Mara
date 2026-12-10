@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Disaster coordination hub</title>
+  <link rel="stylesheet" href="/static/hub.css">
+  <script defer src="/static/hub.js"></script>
+</head>
+<body>
+  <header><div class="shell"><strong>Coordination hub</strong><span>CHIP · CHIA · MaRa</span></div></header>
+  <main class="shell">
+    <h1>Evidence and decisions</h1>
+    <p class="intro">Verify incoming information and review a planning brief. This hub has no live warning or dispatch controls.</p>
+    <form id="access" class="access">
+      <div><label for="token">Reviewer token</label><input id="token" type="password" autocomplete="off" required></div>
+      <button type="submit">Open workspace</button>
+    </form>
+    <p id="notice" role="status"></p>
+    <section id="workspace" hidden>
+      <div class="heading"><h2>Source coverage</h2><button id="refresh" class="secondary" type="button">Refresh</button></div>
+      <div id="counts" class="metrics"></div>
+      <form id="draft" class="panel">
+        <h2>New planning brief</h2>
+        <div class="form-row">
+          <div><label for="area">Area code</label><input id="area" name="area" required maxlength="96" placeholder="e.g. example-district"></div>
+          <div><label for="hazard">Hazard</label><select id="hazard" name="hazard"><option>flood</option><option>heat</option><option>dengue</option><option>communications</option><option>other</option></select></div>
+          <button type="submit">Create draft</button>
+        </div>
+        <details id="option-editor">
+          <summary>Compare resource options</summary>
+          <p class="meta">Record requirements and cite verified evidence IDs from the incoming cards. Unknowns stay visible.</p>
+          <div id="option-fields"></div>
+          <button id="add-option" class="secondary" type="button">Add option</button>
+        </details>
+      </form>
+      <div class="columns">
+        <section><h2>Incoming evidence</h2><div id="evidence"></div></section>
+        <section><h2>Planning briefs</h2><div id="briefs"></div></section>
+      </div>
+      <details class="panel"><summary>Recent review history</summary><div id="reviews"></div></details>
+    </section>
+  </main>
+</body>
+</html>

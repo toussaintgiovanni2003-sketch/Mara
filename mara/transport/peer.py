@@ -61,6 +61,12 @@ class Peer:
             ]
         return [packet for packet in packets if packet.source == self.identity and packet.expires_at > now]
 
+    def incoming(self, *, now: int) -> list[CheckIn]:
+        with self._connection() as db:
+            rows = db.execute("SELECT envelope FROM peer_reports WHERE received = 1 ORDER BY rowid")
+            packets = [CheckIn.model_validate_json(row["envelope"]) for row in rows]
+        return [packet for packet in packets if packet.destination == self.identity and packet.expires_at > now]
+
     def pending_receipts(self, *, now: int) -> list[Receipt]:
         with self._connection() as db:
             rows = db.execute("SELECT envelope, acknowledged FROM peer_reports WHERE received = 1")

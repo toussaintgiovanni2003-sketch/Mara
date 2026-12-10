@@ -80,3 +80,11 @@
 - Added a self-contained exercise dashboard for recent, stale, unverified and missing site updates. Review cards retain source reports, classification provenance and playbook version.
 - The competition fixture now distinguishes an expected site where no report arrived from another site with an old report. The full drill remains synthetic.
 - All 37 tests passed. Chromium verified responsive layout at 320, 390 and 1440 pixels, expandable evidence on a replay, separate missing and stale roster states, and no external requests from the HTML screen.
+
+# Coordination hub infrastructure
+
+- Added an independent receiver API and dashboard for registered weather, aggregate health and community sources, with authenticated source and reviewer roles, idempotency, and SQLite audit history.
+- Added Open-Meteo normalization, generic normalized JSON and HTTPS ingestion, and a USB receiver adapter for signed MaRa check-ins.
+- Added effective-date and jurisdiction-filtered procedure retrieval, rules fallback, optional local model drafts with reference validation, deterministic resource feasibility checks, and separate evidence and planning reviews.
+- Checked Open-Meteo's public response schema without storing live inputs. The examples and verification inputs remain fictional. No managed model, provider gateway, health integration, warning sender, or real radio traffic was used.
+- Final verification passed 47 Python tests and the JavaScript syntax check. Chromium verified reviewer access, the three-source briefing and planning approval, and responsive layouts at 320, 390 and 1440 pixels.
