@@ -2,6 +2,8 @@
 
 import argparse
 import os
+import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from time import sleep
@@ -16,13 +18,33 @@ from ..transport.protocol import CheckIn
 from ..transport.trust import HouseholdPeer
 from .connectors import HubConnector
 from .models import Community
+from .privacy import projected_text
+
+
+def private_check_in(event: CheckIn) -> CheckIn:
+    _, summary, _ = projected_text(event.report.message)
+    return event.model_copy(update={
+        "report": event.report.model_copy(update={"name": "Radio site", "message": summary})
+    })
+
+
+def protect_receiver_database(peer: Peer):
+    with closing(sqlite3.connect(peer.path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        marker = db.execute("SELECT name FROM sqlite_master WHERE name = 'minimized_receiver'").fetchone()
+        if marker is None:
+            if db.execute("SELECT 1 FROM peer_reports LIMIT 1").fetchone():
+                raise ValueError("Use a new receiver database; this inbox predates privacy filtering")
+            db.execute("CREATE TABLE minimized_receiver (policy TEXT NOT NULL)")
+            db.execute("INSERT INTO minimized_receiver VALUES ('community-minimization-v1')")
 
 
 def radio_record(event: CheckIn, area):
+    topic, summary, _ = projected_text(event.report.message)
     return Community(
         kind="community", external_id=str(event.report_id), area=area, hazard="communications",
         observed_at=None, expires_at=datetime.fromtimestamp(event.expires_at, UTC),
-        topic="other", text=event.report.message or "Radio check-in with no message.",
+        topic=topic, text=summary,
         reported_status=event.report.status,
     )
 
@@ -50,6 +72,7 @@ def main():
     peer = HouseholdPeer(Peer(args.database, args.identity), args.household, signer)
     peer.enroll(args.remote_peer, Ed25519PublicKey.from_public_bytes(bytes.fromhex(args.remote_public_key)),
                 verified_fingerprint=args.fingerprint)
+    protect_receiver_database(peer.peer)
     interface = SerialInterface(devPath=args.serial, timeout=15)
     topic = "meshtastic.receive.data.PRIVATE_APP"
 
@@ -57,7 +80,10 @@ def main():
         if interface is not adapter.interface:
             return
         try:
-            adapter.receive(packet, now=int(datetime.now(UTC).timestamp()))
+            event = adapter.decode(packet)
+            if isinstance(event, CheckIn):
+                peer.peer.receive(private_check_in(event), from_peer=adapter.remote_peer,
+                                  now=int(datetime.now(UTC).timestamp()))
         except ValueError:
             print("Rejected a radio packet.", flush=True)
 

@@ -4,9 +4,30 @@
   "reviewer_token_env": "MARA_REVIEWER_TOKEN",
   "procedure_file": "examples/coordination/procedures.json",
   "sources": {
-    "weather-example": {"kind": "weather", "token_env": "MARA_WEATHER_TOKEN"},
-    "health-example": {"kind": "health", "token_env": "MARA_HEALTH_TOKEN"},
-    "community-example": {"kind": "community", "token_env": "MARA_COMMUNITY_TOKEN"},
-    "mesh-receiver": {"kind": "community", "token_env": "MARA_MESH_TOKEN"}
-  }
+    "weather-example": {
+      "kind": "weather",
+      "token_env": "MARA_WEATHER_TOKEN"
+    },
+    "health-example": {
+      "kind": "health",
+      "token_env": "MARA_HEALTH_TOKEN",
+      "watch_age_minutes": 11520
+    },
+    "community-example": {
+      "kind": "community",
+      "token_env": "MARA_COMMUNITY_TOKEN",
+      "allowed_areas": [
+        "example-district"
+      ]
+    },
+    "mesh-receiver": {
+      "kind": "community",
+      "token_env": "MARA_MESH_TOKEN",
+      "allowed_areas": [
+        "example-district"
+      ]
+    }
+  },
+  "model": "qwen3:4b",
+  "privacy_model_enabled": false
 }

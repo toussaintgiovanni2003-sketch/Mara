@@ -15,6 +15,7 @@ From the repository root with dependencies installed, generate distinct reviewer
 
 ```sh
 export MARA_HUB_CONFIG=examples/coordination/config.json
+export MARA_DEIDENT_KEY="$(openssl rand -hex 32)"
 export MARA_REVIEWER_TOKEN="$(openssl rand -hex 32)"
 export MARA_WEATHER_TOKEN="$(openssl rand -hex 32)"
 export MARA_HEALTH_TOKEN="$(openssl rand -hex 32)"
@@ -23,7 +24,7 @@ export MARA_MESH_TOKEN="$(openssl rand -hex 32)"
 python -m uvicorn mara.hub.api:app --host 127.0.0.1 --port 3000
 ```
 
-Open the dashboard at the hub origin from the same computer. Supply the reviewer token in the dashboard. The client keeps it in memory. Use separate source tokens in adapters. The example configuration identifies one reviewer account. For a real deployment, add individual identity, role and area assignments, TLS, rate and body limits, monitoring, retention and access review. Keep this version on a private host and use only fictional or authorized non-sensitive inputs.
+Open the dashboard at the hub origin from the same computer. See [privacy, watch tasks and deployment budget](WATCH_AGENTS.md). Supply the reviewer token in the dashboard. The client keeps it in memory. Use separate source tokens in adapters. The example configuration identifies one reviewer account. For a real deployment, add individual identity, role and area assignments, TLS, rate and body limits, monitoring, retention and access review. Keep this version on a private host and use only fictional or authorized non-sensitive inputs.
 
 See `/docs` for the normalized evidence schema. One token is bound to one configured source and evidence kind. Sources never set their own verification status. Use a stable upstream ID. Replays with identical content return the same stored ID. A different payload with the same source and ID returns HTTP 409, so the adapter should provide a separately identified correction and a reviewer should account for both records.
 
@@ -39,7 +40,7 @@ python -m mara.hub.connectors --hub http://127.0.0.1:3000 \
 
 For a health or certified reporting API, configure a provider adapter or controlled HTTPS endpoint returning an array of records in the relevant evidence shape. Use `feed https://...` with `--feed-token-env` for provider credentials. Use `json path/to/normalized.json` for local import. These are one-shot jobs suitable for a scheduler. Feed URLs come from the operator rather than server requests. Start with an approved source inventory, stable area codes and case definitions. Counts marked suppressed or missing use a null count and remain distinct from observations.
 
-For a receiver beside the radio, install `requirements-bench.txt` and use `python -m mara.hub.receiver --help`. Supply the verified peer fingerprint, dedicated secondary channel, local and remote radio configuration, and a separate receiver database. Use the setup guidance in [RADIO_BENCH.md](RADIO_BENCH.md). The receiver stores the signed bench check-in locally before forwarding. A separate forwarding loop retries stored unexpired check-ins if the hub is temporarily unavailable. On restart it replays any unexpired records and relies on hub deduplication. An application acknowledgement and dissemination adapter are later work. Configure only approved frequencies, equipment and channels after local verification.
+For a receiver beside the radio, install `requirements-bench.txt` and use `python -m mara.hub.receiver --help`. Supply the verified peer fingerprint, dedicated secondary channel, local and remote radio configuration, and a separate receiver database. Use the setup guidance in [RADIO_BENCH.md](RADIO_BENCH.md). The receiver verifies the signed bench check-in, then minimizes its name and prose before local storage and forwarding. A separate forwarding loop retries stored unexpired check-ins if the hub is temporarily unavailable. On restart it replays any unexpired records and relies on hub deduplication. An application acknowledgement and dissemination adapter are later work. Configure only approved frequencies, equipment and channels after local verification.
 
 ## Agent and human review
 
@@ -49,7 +50,7 @@ For a receiver beside the radio, install `requirements-bench.txt` and use `pytho
 4. Optionally compare resources by entering site access, power, backhaul, staffing and compatibility conditions with evidence references. The feasibility check is deterministic. Explicit blockers and unknowns are reported. Operators decide priorities and allocations.
 5. Approve or reject the brief and retain a note. The immutable draft snapshot records evidence, procedures and the drafting method. A brief with expired or withdrawn evidence cannot be approved for current planning.
 
-The default draft mode uses local rules. Configure the optional `model` field for a suitable model already installed on a local Ollama server at `127.0.0.1:11434`. Check that model’s license before distribution. The adapter uses a constrained response with allowed actions and evidence/procedure IDs, rejects unknown references, and falls back to rules on model failure. Free-text inputs and model rationales still need review. The model has no tools, credentials, approval access, or network publisher. [Ollama structured output API](https://docs.ollama.com/capabilities/structured-outputs)
+The example configuration uses Qwen3-4B through an optional local runtime and falls back to rules. Configure the `model` field for a suitable model already installed on a local Ollama server at `127.0.0.1:11434`. Check that model’s license before distribution. Set the model to null for rules only. The adapter uses a constrained response with allowed actions and evidence/procedure IDs, rejects unknown references, and falls back to rules on model failure. Free-text inputs and model rationales still need review. The model has no tools, credentials, approval access, or network publisher. [Ollama structured output API](https://docs.ollama.com/capabilities/structured-outputs)
 
 Review decisions and correction notes are recorded for evaluation. There is no automatic retraining or fine-tuning. Start with versioned policy retrieval, prompts and independently written synthetic evaluations. A later fine-tuning project needs an approved dataset, redaction, explicit permissions and comparisons against the rules baseline. Do not reuse provider or health data to train a model by default.
 

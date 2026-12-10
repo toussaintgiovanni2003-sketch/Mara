@@ -56,10 +56,20 @@ def baseline(evidence):
     return suggestions[:6]
 
 
+def call_local_model(payload):
+    request = Request("http://127.0.0.1:11434/api/chat", json.dumps(payload).encode(),
+                      {"Content-Type": "application/json"}, method="POST")
+    with no_redirect.open(request, timeout=20) as response:
+        data = json.loads(response.read(256_000))
+    return data["message"]["content"]
+
+
 def local_agent(model: str, evidence, procedures, options):
     payload = {
         "model": model,
         "stream": False,
+        "think": False,
+        "options": {"num_ctx": 4096, "temperature": 0},
         "format": ModelOutput.model_json_schema(),
         "messages": [
             {
@@ -78,11 +88,7 @@ def local_agent(model: str, evidence, procedures, options):
             {"role": "user", "content": json.dumps({"evidence": evidence, "procedures": procedures, "resource_options": options})},
         ],
     }
-    request = Request("http://127.0.0.1:11434/api/chat", json.dumps(payload).encode(),
-                      {"Content-Type": "application/json"}, method="POST")
-    with no_redirect.open(request, timeout=20) as response:
-        data = json.loads(response.read(256_000))
-    output = ModelOutput.model_validate_json(data["message"]["content"])
+    output = ModelOutput.model_validate_json(call_local_model(payload))
     known = {row["id"] for row in evidence}
     policy = {item["id"] for item in procedures}
     for suggestion in output.suggestions:
