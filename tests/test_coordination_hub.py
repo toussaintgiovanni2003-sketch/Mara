@@ -1,0 +1,195 @@
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from mara.hub.api import Config, create_app
+from mara.hub.connectors import open_meteo_records
+from mara.hub.models import Procedure
+from mara.hub.planner import retrieve
+from mara.hub.receiver import radio_record
+from mara.models import ReportInput
+from mara.transport.protocol import CheckIn
+
+EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "coordination"
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    config = Config.model_validate_json((EXAMPLE / "config.json").read_bytes())
+    config.procedure_file = EXAMPLE / "procedures.json"
+    for env in [config.reviewer_token_env, *(source.token_env for source in config.sources.values())]:
+        monkeypatch.setenv(env, env + "x" * 40)
+    with TestClient(create_app(config, tmp_path / "hub.sqlite3")) as test_client:
+        yield test_client
+
+
+def headers(name):
+    return {"Authorization": "Bearer " + name + "x" * 40}
+
+
+REVIEWER = headers("MARA_REVIEWER_TOKEN")
+COMMUNITY = headers("MARA_COMMUNITY_TOKEN")
+HEALTH = headers("MARA_HEALTH_TOKEN")
+
+
+def common(external_id="fictional-001"):
+    stamp = datetime.now(UTC)
+    return {
+        "external_id": external_id, "area": "example-district", "hazard": "flood",
+        "observed_at": stamp.isoformat(), "expires_at": (stamp + timedelta(hours=2)).isoformat(),
+    }
+
+
+def test_source_scope_and_replay(client):
+    report = common() | {"kind": "community", "topic": "access", "text": "Fictional route closure"}
+    path = "/api/ingest/community-example"
+    assert client.post(path, json=report, headers=HEALTH).status_code == 401
+    first = client.post(path, json=report, headers=COMMUNITY)
+    second = client.post(path, json=report, headers=COMMUNITY)
+    assert (first.status_code, second.status_code) == (201, 200)
+    assert first.json()["id"] == second.json()["id"]
+    assert client.post(path, json=report | {"text": "Changed fixture"}, headers=COMMUNITY).status_code == 409
+    assert client.get("/api/dashboard", headers=COMMUNITY).status_code == 401
+    assert client.post("/api/ingest/health-example", json=report, headers=HEALTH).status_code == 403
+
+
+def test_source_verification_brief_and_planning_approval_are_separate(client):
+    report = common() | {"kind": "community", "topic": "access", "text": "Synthetic blocked route"}
+    response = client.post("/api/ingest/community-example", json=report, headers=COMMUNITY)
+    identity = response.json()["id"]
+    query = {"area": "example-district", "hazard": "flood"}
+    pending = client.post("/api/briefs", headers=REVIEWER, json=query).json()
+    assert pending["payload"]["suggestions"] == []
+    assert client.post(f"/api/briefs/{pending['id']}/review", headers=REVIEWER,
+                       json={"decision": "approved_for_planning", "note": "No evidence"}).status_code == 409
+    verification = {"decision": "verified", "note": "Fictional source confirmed"}
+    assert client.post(f"/api/evidence/{identity}/review", json=verification, headers=REVIEWER).status_code == 200
+    assert client.post(f"/api/evidence/{identity}/review", json=verification, headers=REVIEWER).status_code == 409
+    draft = client.post("/api/briefs", headers=REVIEWER, json=query).json()
+    assert draft["payload"]["suggestions"][0]["evidence_ids"] == [identity]
+    assert draft["payload"]["procedures"][0]["id"] == "exercise-access-review-v1"
+    assert draft["decision"] == "pending"
+    reviewed = client.post(f"/api/briefs/{draft['id']}/review", headers=REVIEWER,
+                           json={"decision": "approved_for_planning", "note": "Synthetic exercise plan only"})
+    assert reviewed.status_code == 200
+    assert client.get("/api/dashboard", headers=REVIEWER).json()["reviews"][0]["decision"] == "approved_for_planning"
+
+
+def test_small_counts_and_invalid_payload_details(client):
+    data = common() | {
+        "kind": "health", "indicator": "fictional-fever", "case_definition": "exercise-v1",
+        "reporting_period": "2026-W50", "state": "reported", "count": 2,
+    }
+    path = "/api/ingest/health-example"
+    rejected = client.post(path, json=data | {"private": "sensitive-example"}, headers=HEALTH)
+    assert rejected.status_code == 422
+    assert "sensitive-example" not in rejected.text
+    assert client.post(path, json=data | {"state": "suppressed", "count": None}, headers=HEALTH).status_code == 201
+
+
+def test_weather_adapter_normalizes_source_forecast():
+    timestamp = datetime(2026, 12, 10, 12, tzinfo=UTC)
+    data = {
+        "utc_offset_seconds": 0,
+        "hourly_units": {"temperature_2m": "°C", "precipitation": "mm"},
+        "hourly": {"time": ["2026-12-10T12:00"], "temperature_2m": [30], "precipitation": [0.5]},
+    }
+    temperature, rain = open_meteo_records(data, "example-district", timestamp)
+    assert (temperature.metric, rain.metric) == ("air_temperature_c", "rainfall_mm")
+    assert rain.report_type == "forecast"
+    assert rain.external_id == list(open_meteo_records(data, "example-district", timestamp))[1].external_id
+
+
+def test_radio_preserves_id_without_inventing_observed_at():
+    packet = CheckIn(
+        report_id=uuid4(), source="sender", destination="receiver", expires_at=20000,
+        report=ReportInput(name="Synthetic location", status="need_help", message="Fictional lost service"),
+    )
+    record = radio_record(packet, "example-district")
+    assert record.external_id == str(packet.report_id)
+    assert record.observed_at is None
+    assert record.reported_status == "need_help"
+
+
+def test_retrieval_excludes_expired_and_wrong_jurisdiction():
+    stamp = datetime.now(UTC)
+    fields = {
+        "version": "v1", "jurisdiction": "test", "hazard": "flood", "title": "Flood test",
+        "issuer": "Fixture", "reference": "Reference", "excerpt": "Verify access",
+        "valid_from": stamp - timedelta(days=2),
+    }
+    eligible = Procedure(id="eligible", **fields)
+    expired = Procedure(id="expired", valid_until=stamp - timedelta(days=1), **fields)
+    other = Procedure(id="elsewhere", **(fields | {"jurisdiction": "other"}))
+    assert retrieve([expired, other, eligible], "test", "flood", [], stamp) == [eligible]
+
+
+def test_resource_assessment_preserves_blockers_and_unknowns(client):
+    data = common() | {"kind": "community", "topic": "access", "text": "Fictional road closure"}
+    item = client.post("/api/ingest/community-example", json=data, headers=COMMUNITY).json()["id"]
+    client.post(f"/api/evidence/{item}/review", headers=REVIEWER,
+                json={"decision": "verified", "note": "Exercise contact confirmed the closure"})
+    option = {
+        "label": "Fictional shelter staging", "access": "blocked", "power": "unknown",
+        "backhaul": "unknown", "staffing": "unknown", "compatibility": "unknown", "evidence_ids": [item],
+    }
+    spec = {"area": "example-district", "hazard": "flood", "options": [option]}
+    draft = client.post("/api/briefs", headers=REVIEWER, json=spec).json()["payload"]
+    assert draft["options"][0]["assessment"] == "blocked"
+    assert draft["options"][0]["blockers"] == ["access"]
+    assert "power" in draft["options"][0]["unknowns"]
+    option["evidence_ids"] = []
+    assert client.post("/api/briefs", headers=REVIEWER, json=spec).status_code == 422
+
+
+def test_invalid_model_response_falls_back_without_unverified_citations(monkeypatch):
+    import io
+    import json
+    from mara.hub import planner
+
+    evidence = [{"id": "valid", "kind": "community", "payload": {"topic": "access"}}]
+    result = {"suggestions": [{
+        "action": "verify_access", "rationale": "Invalid fixture", "evidence_ids": ["invented"],
+    }]}
+    response = {"message": {"content": json.dumps(result)}}
+    monkeypatch.setattr(planner.no_redirect, "open", lambda *args, **kwargs: io.BytesIO(json.dumps(response).encode()))
+
+    suggestions, method, _ = planner.plan("local-example", evidence, [])
+    assert method == "rules:model_unavailable_or_invalid"
+    assert suggestions[0]["evidence_ids"] == ["valid"]
+
+    result["suggestions"][0]["evidence_ids"] = ["valid"]
+    response["message"]["content"] = json.dumps(result)
+    suggestions, method, _ = planner.plan("local-example", evidence, [])
+    assert method == "local-model:local-example"
+    assert suggestions[0]["evidence_ids"] == ["valid"]
+
+
+def test_withdrawal_blocks_approval_of_existing_draft(client):
+    report = common() | {"kind": "community", "topic": "access", "text": "Fictional route information"}
+    identity = client.post("/api/ingest/community-example", json=report, headers=COMMUNITY).json()["id"]
+    review = f"/api/evidence/{identity}/review"
+    assert client.post(review, headers=REVIEWER, json={"decision": "verified", "note": "Initially confirmed"}).status_code == 200
+    query = {"area": "example-district", "hazard": "flood"}
+    draft = client.post("/api/briefs", headers=REVIEWER, json=query).json()
+    assert client.post(review, headers=REVIEWER, json={"decision": "withdrawn", "note": "Report was corrected"}).status_code == 200
+    assert client.post(f"/api/briefs/{draft['id']}/review", headers=REVIEWER,
+                       json={"decision": "approved_for_planning", "note": "Stale reference"}).status_code == 409
+    assert client.post("/api/briefs", headers=REVIEWER, json=query).json()["payload"]["evidence"] == []
+
+
+def test_receiver_can_recover_persisted_checkins_after_restart(tmp_path):
+    from mara.transport.peer import Peer
+
+    path = tmp_path / "receiver.sqlite3"
+    packet = CheckIn(
+        report_id=uuid4(), source="sender", destination="receiver", expires_at=20000,
+        report=ReportInput(name="Synthetic site", status="safe", message="Fictional check-in"),
+    )
+    Peer(path, "receiver").receive(packet, from_peer="sender", now=100)
+    reopened = Peer(path, "receiver")
+    assert reopened.incoming(now=101) == [packet]
+    assert reopened.incoming(now=20000) == []

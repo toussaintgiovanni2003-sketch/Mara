@@ -1,0 +1,12 @@
+{
+  "jurisdiction": "TT-exercise",
+  "reviewer": "exercise-coordinator",
+  "reviewer_token_env": "MARA_REVIEWER_TOKEN",
+  "procedure_file": "examples/coordination/procedures.json",
+  "sources": {
+    "weather-example": {"kind": "weather", "token_env": "MARA_WEATHER_TOKEN"},
+    "health-example": {"kind": "health", "token_env": "MARA_HEALTH_TOKEN"},
+    "community-example": {"kind": "community", "token_env": "MARA_COMMUNITY_TOKEN"},
+    "mesh-receiver": {"kind": "community", "token_env": "MARA_MESH_TOKEN"}
+  }
+}

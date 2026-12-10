@@ -1,0 +1,58 @@
+# CHIP / CHIA / MaRa coordination hub
+
+The hub is a private receiver and planning workspace. Source adapters submit records to a common, versioned-by-deployment API contract. Human reviewers verify or reject source evidence. The agent uses a scoped snapshot of current, verified records and applicable procedure excerpts to draft review tasks. Reviewers can compare equipment staging options and approve a brief for planning. The hub has no live public-warning, dispatch or radio transmission endpoint.
+
+| Input | Supported now | Boundary |
+| --- | --- | --- |
+| CHIP weather | Open-Meteo hourly temperature and precipitation connector; normalized JSON push or HTTPS pull for other providers | Open-Meteo records are model data, not official Trinidad and Tobago warnings. Meteorological service adapters need an authorized feed and a mapping to the normalized schema. |
+| CHIP health | Authenticated normalized JSON push or HTTPS pull for approved aggregates | No patient records. An upstream custodian owns aggregation, reporting periods, case definitions and suppression. The prototype rejects counts below 11, which is an input check rather than a disclosure-control policy. No live OpenEMR or DHIS2 connection is configured. |
+| CHIA community reporting | Same scoped API for registered apps or reviewed provider gateways | The platform gateway must verify any WhatsApp webhook, remove identifiers and map permitted observations before submitting. There is no native WhatsApp integration or raw voice intake. |
+| MaRa receiver | Optional USB Meshtastic receiver using existing signed bench frames and authorized peer fingerprints | A radio replay uses the original ID. It cannot establish observation time from a frame that lacks it. USB testing and frequency/channel approval remain pending. No automatic ham gateway or outbound send. |
+
+## Start a private hub
+
+From the repository root with dependencies installed, generate distinct reviewer and source secrets in the current shell. The example policy pack is fictional.
+
+```sh
+export MARA_HUB_CONFIG=examples/coordination/config.json
+export MARA_REVIEWER_TOKEN="$(openssl rand -hex 32)"
+export MARA_WEATHER_TOKEN="$(openssl rand -hex 32)"
+export MARA_HEALTH_TOKEN="$(openssl rand -hex 32)"
+export MARA_COMMUNITY_TOKEN="$(openssl rand -hex 32)"
+export MARA_MESH_TOKEN="$(openssl rand -hex 32)"
+python -m uvicorn mara.hub.api:app --host 127.0.0.1 --port 3000
+```
+
+Open the dashboard at the hub origin from the same computer. Supply the reviewer token in the dashboard. The client keeps it in memory. Use separate source tokens in adapters. The example configuration identifies one reviewer account. For a real deployment, add individual identity, role and area assignments, TLS, rate and body limits, monitoring, retention and access review. Keep this version on a private host and use only fictional or authorized non-sensitive inputs.
+
+See `/docs` for the normalized evidence schema. One token is bound to one configured source and evidence kind. Sources never set their own verification status. Use a stable upstream ID. Replays with identical content return the same stored ID. A different payload with the same source and ID returns HTTP 409, so the adapter should provide a separately identified correction and a reviewer should account for both records.
+
+## Connect sources
+
+Pull Open-Meteo values at coordinates chosen by the authorized operator:
+
+```sh
+python -m mara.hub.connectors --hub http://127.0.0.1:3000 \
+  --source weather-example --token-env MARA_WEATHER_TOKEN weather \
+  --area example-district --latitude 10.65 --longitude -61.50
+```
+
+For a health or certified reporting API, configure a provider adapter or controlled HTTPS endpoint returning an array of records in the relevant evidence shape. Use `feed https://...` with `--feed-token-env` for provider credentials. Use `json path/to/normalized.json` for local import. These are one-shot jobs suitable for a scheduler. Feed URLs come from the operator rather than server requests. Start with an approved source inventory, stable area codes and case definitions. Counts marked suppressed or missing use a null count and remain distinct from observations.
+
+For a receiver beside the radio, install `requirements-bench.txt` and use `python -m mara.hub.receiver --help`. Supply the verified peer fingerprint, dedicated secondary channel, local and remote radio configuration, and a separate receiver database. Use the setup guidance in [RADIO_BENCH.md](RADIO_BENCH.md). The receiver stores the signed bench check-in locally before forwarding. A separate forwarding loop retries stored unexpired check-ins if the hub is temporarily unavailable. On restart it replays any unexpired records and relies on hub deduplication. An application acknowledgement and dissemination adapter are later work. Configure only approved frequencies, equipment and channels after local verification.
+
+## Agent and human review
+
+1. Verify or reject each source record and record why. A valid API token, signature, or template does not validate the underlying fact.
+2. Create an area and hazard brief. The snapshot includes matching verified evidence, plus verified local health and communications context. Expired evidence and pending observations remain visible to reviewers and outside the draft snapshot.
+3. Retrieval limits procedure excerpts to the configured jurisdiction, hazard and time of use. Include an authoritative issuer, source reference, version and effective period in any authorized policy pack. The sample pack does not claim compliance with an agency SOP. For standards planning, consult [ODPM's public response framework](https://odpm.gov.tt/about-us/), the [CDEMA Regional Response Mechanism](https://www.cdema.org/rrm/) and the [OASIS Common Alerting Protocol](https://docs.oasis-open.org/emergency/cap/v1.2/CAP-v1.2-os.html) with local owners.
+4. Optionally compare resources by entering site access, power, backhaul, staffing and compatibility conditions with evidence references. The feasibility check is deterministic. Explicit blockers and unknowns are reported. Operators decide priorities and allocations.
+5. Approve or reject the brief and retain a note. The immutable draft snapshot records evidence, procedures and the drafting method. A brief with expired or withdrawn evidence cannot be approved for current planning.
+
+The default draft mode uses local rules. Configure the optional `model` field for a suitable model already installed on a local Ollama server at `127.0.0.1:11434`. Check that model’s license before distribution. The adapter uses a constrained response with allowed actions and evidence/procedure IDs, rejects unknown references, and falls back to rules on model failure. Free-text inputs and model rationales still need review. The model has no tools, credentials, approval access, or network publisher. [Ollama structured output API](https://docs.ollama.com/capabilities/structured-outputs)
+
+Review decisions and correction notes are recorded for evaluation. There is no automatic retraining or fine-tuning. Start with versioned policy retrieval, prompts and independently written synthetic evaluations. A later fine-tuning project needs an approved dataset, redaction, explicit permissions and comparisons against the rules baseline. Do not reuse provider or health data to train a model by default.
+
+## Verification scope
+
+Run `python -m pytest -q`. Unit and integration tests cover source roles, deduplication, small counts, separate verification and planning approval, forecast normalization, radio ID and time semantics, scoped procedure retrieval, resource blockers, and rejecting fabricated model references. The deployed model, live health and WhatsApp feeds, operational authorization, and hardware remain separate validation tasks.

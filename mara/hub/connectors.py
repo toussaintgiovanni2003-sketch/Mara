@@ -1,0 +1,120 @@
+"""Operator-run input adapters for Open-Meteo and approved normalized JSON feeds."""
+
+import argparse
+import json
+import os
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from urllib.parse import urlencode, urlsplit
+from urllib.request import Request, build_opener
+
+from pydantic import TypeAdapter
+
+from .models import Evidence, Weather
+from .network import NoRedirect, no_redirect
+
+BATCH = TypeAdapter(list[Evidence])
+external_http = build_opener(NoRedirect())
+MAX_BODY = 512_000
+
+
+def load_json(request, opener=external_http):
+    with opener.open(request, timeout=15) as response:
+        body = response.read(MAX_BODY + 1)
+    if len(body) > MAX_BODY:
+        raise ValueError("Connector response is too large")
+    return json.loads(body)
+
+
+class HubConnector:
+    def __init__(self, endpoint, source, token):
+        url = urlsplit(endpoint)
+        if url.username or url.password or url.query or url.fragment or url.path not in ("", "/"):
+            raise ValueError("Supply a hub origin with no credentials or path")
+        if url.scheme != "https" and not (
+            url.scheme == "http" and url.hostname in ("localhost", "127.0.0.1", "::1")
+        ):
+            raise ValueError("Use HTTPS except for same-host hub access")
+        from .models import Key
+        TypeAdapter(Key).validate_python(source)
+        self.url = f"{endpoint.rstrip('/')}/api/ingest/{source}"
+        self.token = token
+
+    def submit(self, evidence):
+        request = Request(
+            self.url, evidence.model_dump_json().encode(),
+            {"Content-Type": "application/json", "Authorization": "Bearer " + self.token}, method="POST",
+        )
+        return load_json(request, no_redirect)
+
+
+def open_meteo_records(payload, area, issue: datetime):
+    hour = issue.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+    units = payload["hourly_units"]
+    if units["temperature_2m"] != "°C" or units["precipitation"] != "mm" or payload.get("utc_offset_seconds") != 0:
+        raise ValueError("Unexpected forecast units or time zone")
+    fields = payload["hourly"]
+    for timestamp, temperature, rainfall in zip(
+        fields["time"], fields["temperature_2m"], fields["precipitation"], strict=True,
+    ):
+        valid = datetime.fromisoformat(timestamp).replace(tzinfo=UTC)
+        if not hour <= valid < hour + timedelta(hours=3):
+            continue
+        for metric, hazard, value in (("air_temperature_c", "heat", temperature), ("rainfall_mm", "flood", rainfall)):
+            if value is None:
+                continue
+            key = sha256(f"{area}:{hour.isoformat()}:{valid.isoformat()}:{metric}:{value}".encode()).hexdigest()
+            yield Weather(
+                kind="weather", external_id=key, area=area, hazard=hazard, observed_at=hour,
+                valid_at=valid, expires_at=valid + timedelta(hours=2),
+                metric=metric, value=value, report_type="forecast",
+            )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--hub", required=True)
+    parser.add_argument("--source", required=True)
+    parser.add_argument("--token-env", default="MARA_SOURCE_TOKEN")
+    commands = parser.add_subparsers(dest="action", required=True)
+    batch = commands.add_parser("json")
+    batch.add_argument("path")
+    feed = commands.add_parser("feed")
+    feed.add_argument("url", help="Operator-configured HTTPS endpoint returning normalized records")
+    feed.add_argument("--feed-token-env")
+    weather = commands.add_parser("weather")
+    weather.add_argument("--area", required=True)
+    weather.add_argument("--latitude", type=float, required=True)
+    weather.add_argument("--longitude", type=float, required=True)
+    args = parser.parse_args()
+    hub = HubConnector(args.hub, args.source, os.environ[args.token_env])
+    if args.action == "weather":
+        if not -90 <= args.latitude <= 90 or not -180 <= args.longitude <= 180:
+            parser.error("Invalid latitude or longitude")
+        query = urlencode({
+            "latitude": args.latitude, "longitude": args.longitude, "timezone": "GMT",
+            "hourly": "temperature_2m,precipitation", "forecast_days": 2,
+        })
+        data = load_json("https://api.open-meteo.com/v1/forecast?" + query)
+        records = list(open_meteo_records(data, args.area, datetime.now(UTC)))
+    elif args.action == "feed":
+        origin = urlsplit(args.url)
+        if origin.scheme != "https" or not origin.hostname or origin.username or origin.password or origin.fragment:
+            parser.error("Use an operator-approved HTTPS feed without embedded credentials")
+        headers = {"Authorization": "Bearer " + os.environ[args.feed_token_env]} if args.feed_token_env else {}
+        records = BATCH.validate_python(load_json(Request(args.url, headers=headers)))
+    else:
+        with open(args.path, "rb") as file:
+            body = file.read(MAX_BODY + 1)
+        if len(body) > MAX_BODY:
+            parser.error("Input file is too large")
+        records = BATCH.validate_json(body)
+    if len(records) > 200:
+        parser.error("At most 200 records per run")
+    for record in records:
+        result = hub.submit(record)
+        print(json.dumps({"id": result["id"], "replay": result["replay"]}))
+
+
+if __name__ == "__main__":
+    main()

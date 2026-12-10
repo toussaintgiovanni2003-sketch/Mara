@@ -1,0 +1,130 @@
+from datetime import datetime
+from typing import Annotated, Literal
+
+from ..models import Status
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+Key = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.:-]{1,96}$")]
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+Hazard = Literal["flood", "heat", "dengue", "communications", "other"]
+Kind = Literal["weather", "health", "community"]
+
+
+class StrictShape(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class EvidenceBase(StrictShape):
+    external_id: Key
+    area: Key
+    hazard: Hazard
+    observed_at: AwareDatetime
+    expires_at: AwareDatetime
+
+    @model_validator(mode="after")
+    def check_time_window(self):
+        if self.observed_at is not None and self.expires_at <= self.observed_at:
+            raise ValueError("Expiry must be after the observation or forecast issue time")
+        return self
+
+
+class Weather(EvidenceBase):
+    kind: Literal["weather"]
+    metric: Literal["air_temperature_c", "rainfall_mm"]
+    value: Annotated[float, Field(allow_inf_nan=False)]
+    valid_at: AwareDatetime
+    report_type: Literal["forecast", "observation"]
+
+    @model_validator(mode="after")
+    def check_metric(self):
+        if self.metric == "rainfall_mm" and self.value < 0:
+            raise ValueError("Rainfall cannot be negative")
+        if self.hazard != ("heat" if self.metric == "air_temperature_c" else "flood"):
+            raise ValueError("Metric and hazard must agree")
+        if self.valid_at >= self.expires_at:
+            raise ValueError("Validity time must precede expiry")
+        return self
+
+
+class Health(EvidenceBase):
+    kind: Literal["health"]
+    indicator: Key
+    case_definition: Key
+    reporting_period: Key
+    state: Literal["reported", "suppressed", "missing"]
+    count: Annotated[int, Field(strict=True, ge=11)] | None = None
+
+    @model_validator(mode="after")
+    def check_release(self):
+        if (self.state == "reported") != (self.count is not None):
+            raise ValueError("Reported aggregates need a count of at least 11; other states have no count")
+        return self
+
+
+class Community(EvidenceBase):
+    kind: Literal["community"]
+    observed_at: AwareDatetime | None
+    reported_status: Status | None = None
+    topic: Literal["access", "power", "communications", "shelter", "supplies", "other"]
+    text: Text
+
+
+Evidence = Annotated[Weather | Health | Community, Field(discriminator="kind")]
+
+
+class Procedure(StrictShape):
+    id: Key
+    version: Key
+    jurisdiction: Key
+    hazard: Hazard
+    valid_from: AwareDatetime
+    valid_until: AwareDatetime | None = None
+    title: Text
+    issuer: Text
+    reference: Text
+    excerpt: Text
+
+    @model_validator(mode="after")
+    def check_effective_window(self):
+        if self.valid_until and self.valid_until <= self.valid_from:
+            raise ValueError("Procedure end must follow its start")
+        return self
+
+
+class ResourceOption(StrictShape):
+    label: Text
+    access: Literal["confirmed", "blocked", "unknown"]
+    power: Literal["confirmed", "blocked", "unknown"]
+    backhaul: Literal["confirmed", "blocked", "unknown"]
+    staffing: Literal["confirmed", "blocked", "unknown"]
+    compatibility: Literal["confirmed", "blocked", "unknown"]
+    evidence_ids: Annotated[list[Key], Field(max_length=12)] = Field(default_factory=list)
+
+
+class BriefRequest(StrictShape):
+    area: Key
+    hazard: Hazard
+    options: Annotated[list[ResourceOption], Field(max_length=10)] = Field(default_factory=list)
+
+
+class Review(StrictShape):
+    decision: Literal["verified", "rejected", "withdrawn"]
+    note: Text
+
+
+class DraftReview(StrictShape):
+    decision: Literal["approved_for_planning", "rejected"]
+    note: Text
+
+
+class Suggestion(StrictShape):
+    action: Literal["verify_access", "verify_site_power", "verify_connectivity", "verify_shelter", "verify_supplies",
+                    "review_health_trend", "review_forecast", "verify_observation"]
+    rationale: Text
+    evidence_ids: Annotated[list[Key], Field(min_length=1, max_length=8)]
+    procedure_id: Key | None = None
+
+
+class ModelOutput(StrictShape):
+    suggestions: Annotated[list[Suggestion], Field(max_length=6)]

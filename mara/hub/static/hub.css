@@ -1,0 +1,22 @@
+:root{font-family:system-ui,sans-serif;color:#172d2b;background:#f3f6f3;line-height:1.45;color-scheme:light}
+*{box-sizing:border-box} body{margin:0} header{background:#132f2a;color:#eaf5ee}
+.shell{width:min(1120px,calc(100% - 42px));margin:auto}header .shell{display:flex;justify-content:space-between;gap:8px;align-items:center;min-height:62px}
+header span{font-size:.9rem;color:#cee2d7} main{padding:26px 0 44px}
+h1,h2,h3,p{margin:0} h1{font-size:clamp(2rem,5vw,3.5rem);letter-spacing:-.055em}
+h2{font-size:1.25rem;letter-spacing:-.024em;margin-bottom:12px} h3{font-size:1.05rem}
+.intro,.meta{color:#435d56}.intro{margin:7px 0 17px}.meta{font-size:.875rem;overflow-wrap:anywhere}
+.access,.form-row,.heading{display:flex;flex-wrap:wrap;gap:10px;align-items:end}.heading{justify-content:space-between}
+.heading h2{margin:0} label{display:block;font-size:.9rem;font-weight:700;margin-bottom:4px}
+input,select,button{font:inherit}input,select{border:1px solid #b3c4bc;border-radius:8px;padding:8px 10px;width:100%;background:white}
+button{border:0;border-radius:8px;padding:9px 12px;background:#235a48;color:white;font-weight:700;cursor:pointer}
+button:disabled{opacity:.65;cursor:wait}.secondary{background:#e6f0ea;color:#194d3c}
+:focus-visible{outline:3px solid #2677a6;outline-offset:2px}
+#notice{min-height:25px;margin:9px 0;color:#4e3e22}
+.columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:17px;margin:18px 0}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:12px 0}
+.metric,.panel,.card{background:white;border:1px solid #d5e1da;border-radius:12px;padding:14px;overflow-wrap:anywhere}
+.metric strong{display:block;font-size:1.45rem} .card{margin-bottom:8px}.card p{margin:.4em 0}.card input{margin:.3em 0}
+summary{cursor:pointer;font-weight:700}.row{display:flex;gap:7px;flex-wrap:wrap}.card ul{padding-left:20px}
+@media(max-width:760px){.columns{grid-template-columns:1fr}}@media(max-width:380px){.shell{width:calc(100% - 24px)}}
+#option-editor{margin-top:14px}.option-fields{border:1px solid #d5e1da;border-radius:9px;margin:10px 0;padding:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px}
+.option-fields input,.option-fields select{display:block;margin-top:4px}.option-fields button{align-self:end}

@@ -1,0 +1,24 @@
+[
+  {
+    "id": "exercise-access-review-v1",
+    "version": "exercise-v1",
+    "jurisdiction": "TT-exercise",
+    "hazard": "flood",
+    "valid_from": "2026-01-01T00:00:00Z",
+    "title": "Fictional procedure for verifying a flood access report",
+    "issuer": "Synthetic exercise staff",
+    "reference": "Illustrative local planning exercise, section 1",
+    "excerpt": "Record the observation source and time. Compare conflicting access reports and ask the exercise coordinator to verify the route before approving a staging option."
+  },
+  {
+    "id": "exercise-heat-review-v1",
+    "version": "exercise-v1",
+    "jurisdiction": "TT-exercise",
+    "hazard": "heat",
+    "valid_from": "2026-01-01T00:00:00Z",
+    "title": "Fictional procedure for reviewing a heat signal",
+    "issuer": "Synthetic exercise staff",
+    "reference": "Illustrative local planning exercise, section 2",
+    "excerpt": "Verify the issuing source, forecast area and forecast valid period, then refer the reviewed evidence to the exercise supervisor."
+  }
+]
