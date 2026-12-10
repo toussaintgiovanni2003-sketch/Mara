@@ -19,6 +19,10 @@ On Windows PowerShell, create the environment with `py -3.11 -m venv .venv` and 
 
 Visit [the check-in interface](http://127.0.0.1:8000/) or [interactive API documentation](http://127.0.0.1:8000/docs). The database defaults to `data/mara.sqlite3`. Set `MARA_DB_PATH` to use another file. The server needs write access to that file and its directory. The prototype has no account or household separation. Keep it local or behind a private preview and use fictional data.
 
+## Community handoff beta
+
+The offline exercise CLI sorts fictional reports and drafts follow-up checks from a versioned synthetic playbook. See the [Caribbean research, framework and beta instructions](COMMUNITY_BETA.md).
+
 ## Android practice app
 
 The standalone Android build saves fictional reports and runs the advisory classifier on one phone. See the [APK build instructions and phone drill](android/README.md).

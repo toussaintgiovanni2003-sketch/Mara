@@ -66,3 +66,10 @@
 - All 31 Python tests passed. A fake radio link verified storage, duplicate handling, separate human evidence, expiry, signature failure, route filtering and the UTF-8 size boundary.
 - Installed the pinned SDK 2.7.11 locally and checked its serial/send signatures, application port, payload constant and decoded packet fields with a synthetic protobuf.
 - No USB Meshtastic radios were attached. Physical airtime, firmware behavior, and phone integration remain unverified. RADIO_BENCH.md documents the two-radio drill.
+
+# Community handoff beta
+
+- Reviewed the supplied June 2017 consultation draft and checked current public evidence on ODPM, TEMA, the CDEMA RRM, HF training, the Beryl response and Puerto Rico LoRa research.
+- Added a local CLI that combines the existing synthetic classifier and explicit reporting rules with a versioned exercise playbook. It preserves source entries, flags a stale observation and an unclear SOS for review, and generates draft checklists without publishing or sending messages.
+- The three-site scenario processed seven entries into six drafts. Automated coverage includes duplicate and conflicting IDs, stale and future timestamps, invalid live mode, and provenance.
+- Prepared a synthetic competition video. Agency SOP validation, an independent AI benchmark, a physical-radio trial and partner adoption remain pending.

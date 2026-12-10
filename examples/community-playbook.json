@@ -1,0 +1,14 @@
+{
+  "mode": "exercise",
+  "version": "synthetic-handoff-v1",
+  "stale_minutes": 30,
+  "rules": {
+    "supplies": {"role": "Exercise logistics reviewer", "checklist": ["Confirm the item, quantity and time needed with the site lead.", "Record an owner and a follow-up time in the exercise log."]},
+    "shelter": {"role": "Exercise shelter reviewer", "checklist": ["Verify the current occupancy and confirmed capacity with the site lead.", "Log the capacity gap and any options for supervisor review."]},
+    "transport": {"role": "Exercise access reviewer", "checklist": ["Confirm the route, observation time and source with the site lead.", "Record the access constraint for supervisor review."]},
+    "health": {"role": "Exercise supervisor", "checklist": ["Verify the report through the designated exercise channel.", "Ask the supervisor to confirm the applicable exercise procedure."]},
+    "communications": {"role": "Exercise communications reviewer", "checklist": ["Verify which communications path failed and when.", "Check the exercise fallback and record whether it restored contact."]},
+    "check_in": {"role": "Exercise site coordinator", "checklist": ["Confirm the check-in time and record the status in the exercise log."]},
+    "review": {"role": "Exercise supervisor", "checklist": ["Check the source, time and report details before choosing a procedure.", "Record any unresolved uncertainty and confirm who will follow up."]}
+  }
+}
