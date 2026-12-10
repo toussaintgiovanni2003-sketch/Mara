@@ -95,3 +95,10 @@
 - The signed Meshtastic receive path now verifies the frame before minimizing and persisting it. A legacy receiver inbox needs a new dedicated database. Pre-filter hub snapshots are excluded from the operator and inference paths.
 - Added deterministic source freshness watches and documented one optional local Qwen3-4B runtime for constrained planning and explicitly enabled privacy-risk flags. No raw-text model inspection is enabled in the sample.
 - All 52 tests passed. Browser and SQLite checks verified synthetic identifier removal, source watches and responsive presentation. Actual Qwen inference, physical radios and live provider integrations remain pending. No paid usage or purchases incurred.
+
+# Local Qwen3-4B runtime
+
+- Started the verified Ollama 0.40.21 runtime on Cloud localhost with cloud features disabled and tested the official Qwen3-4B Q4_K_M model artifacts.
+- Added authenticated installed/unavailable status and bounded evidence and procedure aliases. Each draft task identifies whether Qwen or rules produced it. Rules-based cross-source checks remain visible when the model drafts only one task.
+- The first live pass produced a valid cited planning suggestion. It misclassified a fictional email as a general identifier; deterministic contact handling continued to cover it. Clarified the model label definitions and reran both opt-in tests.
+- Final live smoke passed. On this CPU host the fictional planning case took 52.0 seconds, produced three cited tasks across rules and Qwen, and recorded a separate human approval. The privacy model returned the expected controlled contact-risk flag. Chromium verified the authenticated model status. The test did not estimate production accuracy, latency percentiles, or privacy recall.

@@ -13,7 +13,7 @@ from pydantic import Field, TypeAdapter
 
 from .database import Conflict, HubStore, now
 from .models import BriefRequest, Community, DraftReview, Evidence, Key, Kind, Procedure, Review, StrictShape
-from .planner import assess_options, plan, retrieve
+from .planner import assess_options, ollama_status, plan, retrieve
 from .privacy import VERSION, aliases, local_privacy_flags, minimize
 
 STATIC = Path(__file__).parent / "static"
@@ -142,6 +142,10 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
     @app.get("/api/dashboard", dependencies=[Depends(reviewer)])
     def dashboard():
         return store.dashboard()
+
+    @app.get("/api/model", dependencies=[Depends(reviewer)])
+    def model_status():
+        return ollama_status(runtime["config"].model)
 
     @app.get("/api/watch", dependencies=[Depends(reviewer)])
     def watch():

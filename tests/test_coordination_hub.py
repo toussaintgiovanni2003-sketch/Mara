@@ -162,7 +162,7 @@ def test_invalid_model_response_falls_back_without_unverified_citations(monkeypa
     assert method == "rules:model_unavailable_or_invalid"
     assert suggestions[0]["evidence_ids"] == ["valid"]
 
-    result["suggestions"][0]["evidence_ids"] = ["valid"]
+    result["suggestions"][0]["evidence_ids"] = ["E1"]
     response["message"]["content"] = json.dumps(result)
     suggestions, method, _ = planner.plan("local-example", evidence, [])
     assert method == "local-model:local-example"
@@ -283,3 +283,23 @@ def test_legacy_raw_data_is_not_returned_to_new_dashboard(tmp_path):
     assert store.watch({"legacy-source": 30})[0]["state"] == "no_record"
     with pytest.raises(KeyError):
         store.review("evidence", legacy["id"], "withdrawn", "Legacy test", "test-reviewer")
+
+
+def test_reviewer_model_status_is_authenticated_and_reports_config(client):
+    assert client.get("/api/model", headers=COMMUNITY).status_code == 401
+    assert client.get("/api/model", headers=REVIEWER).json() == {"model": None, "state": "disabled"}
+
+
+def test_ollama_status_distinguishes_missing_model_from_unreachable_service(monkeypatch):
+    import io
+    from mara.hub import planner
+
+    monkeypatch.setattr(planner.no_redirect, "open",
+                        lambda *args, **kwargs: io.BytesIO(b'{"models":[{"name":"other"}]}'))
+    assert planner.ollama_status("qwen3:4b")["state"] == "not_installed"
+
+    def unreachable(*args, **kwargs):
+        raise OSError("Synthetic unavailable service")
+
+    monkeypatch.setattr(planner.no_redirect, "open", unreachable)
+    assert planner.ollama_status("qwen3:4b")["state"] == "unavailable"
