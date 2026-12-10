@@ -121,6 +121,10 @@ function briefCard(item) {
       " · " + procedure.version + " · " + procedure.reference + " · " + procedure.excerpt, "meta"));
   }
   article.append(details);
+  for (const issue of draft.weather_quality || []) {
+    article.append(node("p", "Weather quality · " + issue.issues.join(", ").replaceAll("_", " ") +
+      " · Evidence " + issue.evidence_ids.join(", "), "meta"));
+  }
   for (const option of draft.options || []) {
     article.append(node("p", option.label + " · " + option.assessment.replaceAll("_", " ")));
     if (option.blockers.length) article.append(node("p", "Blocked: " + option.blockers.join(", "), "meta"));
@@ -219,3 +223,30 @@ setInterval(() => {
     void refreshWatch().catch(() => byId("watch").replaceChildren(node("p", "Source watch unavailable.", "meta")));
   }
 }, 20000);
+
+
+byId("surveillance").addEventListener("submit", event => {
+  event.preventDefault();
+  const area = new FormData(event.currentTarget).get("area").trim();
+  void run(async () => {
+    const data = await request("/api/surveillance/" + encodeURIComponent(area));
+    const results = [node("p", data.area + " · " + data.as_of, "meta")];
+    if (data.limited_history) results.push(node("p", "Health history limit reached. Threshold evaluation withheld."));
+    if (data.weather_window_limited) results.push(node("p", "Weather checks use the 150 most recent records."));
+    for (const issue of data.issues) {
+      results.push(node("p", issue.source + " · " + issue.issues.join(", ").replaceAll("_", " ") +
+        " · Evidence " + issue.evidence_ids.join(", "), "meta"));
+    }
+    for (const signal of data.signals) {
+      results.push(node("p", signal.indicator + " · " + signal.state.replaceAll("_", " ") +
+        " · " + signal.rule_version));
+      results.push(node("p", signal.reason ? signal.reason.replaceAll("_", " ")
+        : "Observed " + signal.rate_per_1000 + " per 1,000 · Exercise threshold " +
+          signal.threshold_per_1000 + " · Baseline median " + signal.baseline_per_1000, "meta"));
+    }
+    if (!data.issues.length && !data.signals.length) {
+      results.push(node("p", "No quality flags or configured symptom rules for this area.", "meta"));
+    }
+    byId("quality-results").replaceChildren(...results);
+  }, event.submitter);
+});

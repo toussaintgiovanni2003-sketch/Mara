@@ -5,7 +5,12 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
+from pydantic import TypeAdapter, ValidationError
+
+from .models import Evidence
 from .privacy import VERSION
+
+EVIDENCE = TypeAdapter(Evidence)
 
 
 def now():
@@ -72,7 +77,16 @@ class HubStore:
                   packed(privacy) if privacy else None, input_digest))
             row = db.execute("SELECT * FROM evidence WHERE source = ? AND external_id = ?",
                              (source, evidence.external_id)).fetchone()
-            if (row["input_digest"] if input_digest else row["payload"]) != (input_digest or payload):
+            if input_digest:
+                same = row["input_digest"] == input_digest
+            elif row["payload"] == payload:
+                same = True
+            else:
+                try:
+                    same = EVIDENCE.validate_json(row["payload"]) == evidence
+                except ValidationError:
+                    same = False
+            if not same:
                 raise Conflict("Source reused an ID for different evidence")
             return self._decode(row), result.rowcount == 1
 
@@ -90,7 +104,7 @@ class HubStore:
             if row["decision"] != prior:
                 raise Conflict("This review transition is no longer available")
             if kind == "evidence" and decision == "verified":
-                if row["expires_at"] <= stamp:
+                if row["kind"] != "health" and row["expires_at"] <= stamp:
                     raise Conflict("Expired evidence cannot be verified for current planning")
                 observed = json.loads(row["payload"])["observed_at"]
                 if observed and datetime.fromisoformat(observed) > datetime.fromisoformat(stamp):
@@ -133,6 +147,15 @@ class HubStore:
             db.execute("INSERT INTO briefs(id, created_at, payload, privacy_version) VALUES (?, ?, ?, ?)",
                        (identity, now().isoformat(), packed(payload), VERSION))
             return self._decode(db.execute("SELECT * FROM briefs WHERE id = ?", (identity,)).fetchone())
+
+    def surveillance_rows(self, area, kind, limit):
+        with self.connect() as db:
+            rows = db.execute("""
+                SELECT * FROM evidence WHERE area = ? AND kind = ?
+                AND decision NOT IN ('rejected', 'withdrawn')
+                ORDER BY inserted_at DESC, id DESC LIMIT ?
+            """, (area, kind, limit))
+            return [self._decode(row) for row in rows]
 
     def watch(self, sources):
         stamp = now()

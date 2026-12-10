@@ -10,6 +10,7 @@ from urllib.request import Request, build_opener
 
 from pydantic import TypeAdapter
 
+from .health_exports import AggregateProfile, aql_aggregates, fhir_summary
 from .models import Evidence, Weather
 from .network import NoRedirect, no_redirect
 
@@ -24,6 +25,14 @@ def load_json(request, opener=external_http):
     if len(body) > MAX_BODY:
         raise ValueError("Connector response is too large")
     return json.loads(body)
+
+
+def load_approved_feed(url, token_env=None):
+    origin = urlsplit(url)
+    if origin.scheme != "https" or not origin.hostname or origin.username or origin.password or origin.fragment:
+        raise ValueError("Use an operator-approved HTTPS feed without embedded credentials")
+    headers = {"Authorization": "Bearer " + os.environ[token_env]} if token_env else {}
+    return load_json(Request(url, headers=headers))
 
 
 class HubConnector:
@@ -63,11 +72,12 @@ def open_meteo_records(payload, area, issue: datetime):
         for metric, hazard, value in (("air_temperature_c", "heat", temperature), ("rainfall_mm", "flood", rainfall)):
             if value is None:
                 continue
-            key = sha256(f"{area}:{hour.isoformat()}:{valid.isoformat()}:{metric}:{value}".encode()).hexdigest()
+            key = sha256(f"{area}:{hour.isoformat()}:{valid.isoformat()}:{metric}:{value}:{60 if metric == 'rainfall_mm' else 'instant'}".encode()).hexdigest()
             yield Weather(
                 kind="weather", external_id=key, area=area, hazard=hazard, observed_at=hour,
                 valid_at=valid, expires_at=valid + timedelta(hours=2),
                 metric=metric, value=value, report_type="forecast",
+                accumulation_minutes=60 if metric == "rainfall_mm" else None,
             )
 
 
@@ -82,6 +92,13 @@ def main():
     feed = commands.add_parser("feed")
     feed.add_argument("url", help="Operator-configured HTTPS endpoint returning normalized records")
     feed.add_argument("--feed-token-env")
+    clinical = commands.add_parser("health-export", help="Normalize an approved source-side aggregate export")
+    clinical.add_argument("path", help="Local export or approved HTTPS aggregate endpoint")
+    clinical.add_argument("--export-token-env")
+    clinical.add_argument("--profile", required=True)
+    clinical.add_argument("--format", choices=("fhir", "openehr"), required=True)
+    clinical.add_argument("--reporting-sites", type=int)
+    clinical.add_argument("--expected-sites", type=int)
     weather = commands.add_parser("weather")
     weather.add_argument("--area", required=True)
     weather.add_argument("--latitude", type=float, required=True)
@@ -98,17 +115,27 @@ def main():
         data = load_json("https://api.open-meteo.com/v1/forecast?" + query)
         records = list(open_meteo_records(data, args.area, datetime.now(UTC)))
     elif args.action == "feed":
-        origin = urlsplit(args.url)
-        if origin.scheme != "https" or not origin.hostname or origin.username or origin.password or origin.fragment:
-            parser.error("Use an operator-approved HTTPS feed without embedded credentials")
-        headers = {"Authorization": "Bearer " + os.environ[args.feed_token_env]} if args.feed_token_env else {}
-        records = BATCH.validate_python(load_json(Request(args.url, headers=headers)))
+        records = BATCH.validate_python(load_approved_feed(args.url, args.feed_token_env))
     else:
-        with open(args.path, "rb") as file:
-            body = file.read(MAX_BODY + 1)
+        if args.action == "health-export" and urlsplit(args.path).scheme in ("http", "https"):
+            body = json.dumps(load_approved_feed(args.path, args.export_token_env)).encode()
+        else:
+            with open(args.path, "rb") as file:
+                body = file.read(MAX_BODY + 1)
         if len(body) > MAX_BODY:
             parser.error("Input file is too large")
-        records = BATCH.validate_json(body)
+        if args.action == "health-export":
+            with open(args.profile, "rb") as file:
+                profile = AggregateProfile.model_validate_json(file.read(MAX_BODY + 1))
+            aggregate = json.loads(body)
+            if args.format == "fhir":
+                if args.reporting_sites is None or args.expected_sites is None:
+                    parser.error("Supply reporting and expected site counts for the FHIR summary")
+                records = [fhir_summary(aggregate, profile, args.reporting_sites, args.expected_sites)]
+            else:
+                records = aql_aggregates(aggregate, profile)
+        else:
+            records = BATCH.validate_json(body)
     if len(records) > 200:
         parser.error("At most 200 records per run")
     for record in records:

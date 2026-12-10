@@ -47,7 +47,7 @@ def test_local_qwen_hub_workflow(tmp_path, monkeypatch):
             },
             "weather-example": common | {
                 "kind": "weather", "external_id": "exercise-rain",
-                "metric": "rainfall_mm", "value": 24, "report_type": "forecast",
+                "metric": "rainfall_mm", "value": 24, "report_type": "forecast", "accumulation_minutes": 60,
                 "valid_at": (observed + timedelta(minutes=30)).isoformat(),
             },
             "health-example": common | {

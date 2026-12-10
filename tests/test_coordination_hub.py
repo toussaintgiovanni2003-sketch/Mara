@@ -303,3 +303,45 @@ def test_ollama_status_distinguishes_missing_model_from_unreachable_service(monk
 
     monkeypatch.setattr(planner.no_redirect, "open", unreachable)
     assert planner.ollama_status("qwen3:4b")["state"] == "unavailable"
+
+
+def test_surveillance_dashboard_is_private_and_explains_missing_baseline(client):
+    path = "/api/surveillance/example-district"
+    assert client.get(path, headers=COMMUNITY).status_code == 401
+    report = client.get(path, headers=REVIEWER).json()
+    assert report["exercise_only"] is True
+    assert report["signals"][0]["state"] == "insufficient_data"
+    assert report["signals"][0]["reason"] == "missing_period"
+
+
+def test_reviewer_can_verify_expired_health_for_history_but_not_live_planning(client):
+    past = datetime.now(UTC) - timedelta(days=42)
+    data = common("archive-example") | {
+        "kind": "health", "indicator": "fictional-fever", "case_definition": "exercise-v1",
+        "reporting_period": "2026-W01", "state": "reported", "count": 13,
+        "observed_at": past.isoformat(), "expires_at": (past + timedelta(days=7)).isoformat(),
+    }
+    record = client.post("/api/ingest/health-example", json=data, headers=HEALTH).json()
+    review = client.post(f"/api/evidence/{record['id']}/review", headers=REVIEWER,
+                         json={"decision": "verified", "note": "Synthetic archive checked"})
+    assert review.status_code == 200
+    brief = client.post("/api/briefs", headers=REVIEWER,
+                        json={"area": "example-district", "hazard": "flood"}).json()
+    assert brief["payload"]["evidence"] == []
+
+
+def test_verified_implausible_weather_is_flagged_and_excluded_from_planning(client):
+    stamp = datetime.now(UTC)
+    record = common("implausible-weather") | {
+        "kind": "weather", "metric": "rainfall_mm", "value": 1000, "report_type": "forecast",
+        "accumulation_minutes": 60, "valid_at": (stamp + timedelta(minutes=30)).isoformat(),
+    }
+    data = client.post("/api/ingest/weather-example", json=record,
+                       headers=headers("MARA_WEATHER_TOKEN")).json()
+    response = client.post(f"/api/evidence/{data['id']}/review", headers=REVIEWER,
+                           json={"decision": "verified", "note": "Source confirmed for exercise"})
+    assert response.status_code == 200
+    brief = client.post("/api/briefs", headers=REVIEWER,
+                        json={"area": "example-district", "hazard": "flood"}).json()
+    assert brief["payload"]["evidence"] == []
+    assert brief["payload"]["weather_quality"][0]["issues"] == ["outside_exercise_plausibility_band"]

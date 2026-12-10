@@ -15,6 +15,7 @@ from .database import Conflict, HubStore, now
 from .models import BriefRequest, Community, DraftReview, Evidence, Key, Kind, Procedure, Review, StrictShape
 from .planner import assess_options, ollama_status, plan, retrieve
 from .privacy import VERSION, aliases, local_privacy_flags, minimize
+from .surveillance import SyndromeRule, quality_report, screen
 
 STATIC = Path(__file__).parent / "static"
 
@@ -34,6 +35,7 @@ class Config(StrictShape):
     procedure_file: Path
     privacy_key_env: Key = "MARA_DEIDENT_KEY"
     privacy_model_enabled: bool = False
+    syndrome_rules: list[SyndromeRule] = Field(default_factory=list)
     model: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_.:/-]{1,96}$")] | None = None
 
 
@@ -60,6 +62,10 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
             raise ValueError("Procedure IDs must be unique within a loaded policy pack")
         runtime.update(config=selected, reviewer_secret=reviewer_secret, sources=sources, procedures=procedures,
                        privacy_key=privacy_key)
+        for rule in selected.syndrome_rules:
+            entry = selected.sources.get(rule.source)
+            if entry is None or entry.kind != "health":
+                raise ValueError("A syndrome rule must name a registered aggregate health source")
         store.initialize()
         yield
 
@@ -143,6 +149,24 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
     def dashboard():
         return store.dashboard()
 
+    @app.get("/api/surveillance/{area}", dependencies=[Depends(reviewer)])
+    def surveillance(area: Key):
+        rules = [rule for rule in runtime["config"].syndrome_rules if rule.area == area]
+        weather = store.surveillance_rows(area, "weather", 151)
+        health = store.surveillance_rows(area, "health", 501)
+        stamp = now()
+        limited = len(health) > 500
+        return {
+            "area": area, "as_of": stamp.isoformat(), "exercise_only": True,
+            "limited_history": limited, "weather_window_limited": len(weather) > 150,
+            "issues": quality_report(weather[:150] + health[:500], stamp),
+            "signals": (
+                [{"source": rule.source, "indicator": rule.indicator, "rule_version": rule.version,
+                  "state": "insufficient_data", "reason": "history_limit_reached"} for rule in rules]
+                if limited else [screen(rule, health, stamp) for rule in rules]
+            ),
+        }
+
     @app.get("/api/model", dependencies=[Depends(reviewer)])
     def model_status():
         return ollama_status(runtime["config"].model)
@@ -161,6 +185,12 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
         config = runtime["config"]
         stamp = now()
         evidence = store.verified(payload.area, payload.hazard, stamp)
+        quality = quality_report([row for row in evidence if row["kind"] == "weather"], stamp)
+        blockers = {"future_source_timestamp", "outside_exercise_plausibility_band",
+                    "rainfall_interval_unknown", "conflicting_weather_revisions"}
+        withheld = {identity for issue in quality if blockers.intersection(issue["issues"])
+                    for identity in issue["evidence_ids"]}
+        evidence = [row for row in evidence if row["id"] not in withheld]
         procedures = retrieve(runtime["procedures"], config.jurisdiction, payload.hazard, evidence, stamp)
         try:
             options = assess_options(payload.options, evidence)
@@ -169,7 +199,8 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
         suggestions, method, references = plan(config.model, evidence, procedures, options)
         return store.add_brief({
             "area": payload.area, "hazard": payload.hazard, "created_from": stamp.isoformat(),
-            "method": method, "evidence": evidence, "procedures": references, "suggestions": suggestions, "options": options,
+            "method": method, "evidence": evidence, "procedures": references, "suggestions": suggestions,
+            "options": options, "weather_quality": quality,
         })
 
     @app.post("/api/briefs/{identity}/review", dependencies=[Depends(reviewer)])

@@ -35,6 +35,7 @@ class Weather(EvidenceBase):
     value: Annotated[float, Field(allow_inf_nan=False)]
     valid_at: AwareDatetime
     report_type: Literal["forecast", "observation"]
+    accumulation_minutes: Annotated[int, Field(strict=True, ge=1, le=1440)] | None = None
 
     @model_validator(mode="after")
     def check_metric(self):
@@ -44,6 +45,10 @@ class Weather(EvidenceBase):
             raise ValueError("Metric and hazard must agree")
         if self.valid_at >= self.expires_at:
             raise ValueError("Validity time must precede expiry")
+        if self.report_type == "observation" and self.valid_at > self.observed_at:
+            raise ValueError("Observation valid time cannot follow its observation time")
+        if self.metric == "air_temperature_c" and self.accumulation_minutes is not None:
+            raise ValueError("Accumulation interval only applies to rainfall")
         return self
 
 
@@ -51,14 +56,29 @@ class Health(EvidenceBase):
     kind: Literal["health"]
     indicator: Key
     case_definition: Key
+    cohort_version: Key | None = None
     reporting_period: Key
     state: Literal["reported", "suppressed", "missing"]
     count: Annotated[int, Field(strict=True, ge=11)] | None = None
+    encounters: Annotated[int, Field(strict=True, ge=11)] | None = None
+    reporting_sites: Annotated[int, Field(strict=True, ge=0)] | None = None
+    expected_sites: Annotated[int, Field(strict=True, ge=1)] | None = None
+    export_format: Literal["normalized", "fhir-measure-report", "openehr-aql"] = "normalized"
 
     @model_validator(mode="after")
     def check_release(self):
         if (self.state == "reported") != (self.count is not None):
             raise ValueError("Reported aggregates need a count of at least 11; other states have no count")
+        if self.state != "reported" and self.encounters is not None:
+            raise ValueError("Suppressed or missing groups cannot include an encounter denominator")
+        if self.encounters is not None and self.count is not None and self.count > self.encounters:
+            raise ValueError("Symptom count cannot exceed eligible encounters")
+        if (self.reporting_sites is None) != (self.expected_sites is None):
+            raise ValueError("Provide both reporting and expected sites or neither")
+        if self.reporting_sites is not None and self.reporting_sites > self.expected_sites:
+            raise ValueError("Reporting sites cannot exceed expected sites")
+        if self.state == "reported" and self.reporting_sites == 0:
+            raise ValueError("A reported aggregate needs at least one contributing site")
         return self
 
 
