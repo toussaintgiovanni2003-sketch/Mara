@@ -54,6 +54,8 @@ The example configuration uses Qwen3-4B through an optional local runtime and fa
 
 Review decisions and correction notes are recorded for evaluation. There is no automatic retraining or fine-tuning. Start with versioned policy retrieval, prompts and independently written synthetic evaluations. A later fine-tuning project needs an approved dataset, redaction, explicit permissions and comparisons against the rules baseline. Do not reuse provider or health data to train a model by default.
 
+For local model installation and an opt-in runtime test, see [LOCAL_QWEN.md](LOCAL_QWEN.md).
+
 ## Verification scope
 
 Run `python -m pytest -q`. Unit and integration tests cover source roles, deduplication, small counts, separate verification and planning approval, forecast normalization, radio ID and time semantics, scoped procedure retrieval, resource blockers, and rejecting fabricated model references. The deployed model, live health and WhatsApp feeds, operational authorization, and hardware remain separate validation tasks.

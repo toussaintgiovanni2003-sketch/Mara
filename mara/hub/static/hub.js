@@ -104,7 +104,9 @@ function briefCard(item) {
     node("p", item.decision + " · " + draft.method, "meta"));
   const list = node("ul", "");
   for (const suggestion of draft.suggestions) {
-    list.append(node("li", suggestion.action.replaceAll("_", " ") + " · " + suggestion.rationale +
+    list.append(node("li", suggestion.action.replaceAll("_", " ") + " · " +
+      (suggestion.origin === "local-model" ? "AI draft · " : suggestion.origin === "rules" ? "Rules · " : "") +
+      suggestion.rationale +
       " · Evidence " + suggestion.evidence_ids.join(", ") +
       (suggestion.procedure_id ? " · Procedure " + suggestion.procedure_id : "")));
   }
@@ -142,6 +144,14 @@ async function refresh() {
   byId("briefs").replaceChildren(...(data.briefs.length ? data.briefs.map(briefCard) : [node("p", "No briefs yet.")]));
   byId("reviews").replaceChildren(...data.reviews.map(review => node("p",
     review.created_at + " · " + review.reviewer + " · " + review.target_id + " · " + review.decision, "meta")));
+  const model = await request("/api/model");
+  const status = {
+    installed: model.model + " installed locally · draft results identify the actual method used.",
+    not_installed: model.model + " missing locally · rules available.",
+    unavailable: model.model + " configured; local Ollama unreachable · rules available.",
+    disabled: "Rules only · no local model configured.",
+  };
+  byId("model-status").textContent = status[model.state];
   await refreshWatch();
   byId("workspace").hidden = false;
 }

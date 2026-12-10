@@ -12,6 +12,8 @@ The recommended low-build configuration uses **Qwen3-4B in Ollama** for two boun
 | Procedure retrieval | Use local keyword relevance, jurisdiction, hazard and effective dates. Operators own and verify the policy pack. Only add embeddings if a tested retrieval failure justifies them. |
 | Decision support | Use the same Qwen model for cited planning suggestions over verified evidence that already passed minimization. Use deterministic resource feasibility and a rules fallback. Reviewers verify or withdraw evidence and approve for planning. Model output has no alerting or dispatch tools. |
 
+The [local Qwen setup and synthetic smoke test](LOCAL_QWEN.md) covers the runtime and how to distinguish model drafts from a fallback.
+
 ## Privacy operation
 
 - Generate a separate stable key in addition to the existing credentials. Back it up securely. Changing it changes aliases and replay matching. For each community source, configure coarse area codes rather than addresses, device names, household names or raw coordinates.
