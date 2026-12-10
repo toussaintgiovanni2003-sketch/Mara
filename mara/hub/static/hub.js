@@ -85,6 +85,10 @@ function evidenceCard(item) {
     node("p", "Record " + item.id + " · Provider reference " + item.external_id, "meta"),
     node("p", "Observed " + (payload.observed_at ?? "unknown") + " · Expires " + payload.expires_at, "meta"),
   );
+  if (item.privacy) {
+    article.append(node("p", "Community privacy · " + item.privacy.mode +
+      (item.privacy.flags.length ? " · " + item.privacy.flags.join(", ") : ""), "meta"));
+  }
   if (item.decision === "pending") {
     article.append(reviewForm("/api/evidence/" + item.id + "/review", item.id, "verified", "Verify source"));
   } else if (item.decision === "verified") {
@@ -137,7 +141,8 @@ async function refresh() {
   byId("evidence").replaceChildren(...(data.evidence.length ? data.evidence.map(evidenceCard) : [node("p", "No evidence yet.")]));
   byId("briefs").replaceChildren(...(data.briefs.length ? data.briefs.map(briefCard) : [node("p", "No briefs yet.")]));
   byId("reviews").replaceChildren(...data.reviews.map(review => node("p",
-    review.created_at + " · " + review.reviewer + " · " + review.target_id + " · " + review.decision + " · " + review.note, "meta")));
+    review.created_at + " · " + review.reviewer + " · " + review.target_id + " · " + review.decision, "meta")));
+  await refreshWatch();
   byId("workspace").hidden = false;
 }
 
@@ -190,3 +195,17 @@ byId("add-option").addEventListener("click", () => {
   fieldset.append(remove);
   container.append(fieldset);
 });
+
+
+async function refreshWatch() {
+  const rows = await request("/api/watch");
+  byId("watch").replaceChildren(...rows.map(row => node("p",
+    row.source + " · " + row.state.replaceAll("_", " ") + (row.last_ingested_at ? " · " + row.last_ingested_at : ""),
+    "meta")));
+}
+
+setInterval(() => {
+  if (token && !byId("workspace").hidden) {
+    void refreshWatch().catch(() => byId("watch").replaceChildren(node("p", "Source watch unavailable.", "meta")));
+  }
+}, 20000);

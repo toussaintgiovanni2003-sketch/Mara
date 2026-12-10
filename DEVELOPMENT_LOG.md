@@ -88,3 +88,10 @@
 - Added effective-date and jurisdiction-filtered procedure retrieval, rules fallback, optional local model drafts with reference validation, deterministic resource feasibility checks, and separate evidence and planning reviews.
 - Checked Open-Meteo's public response schema without storing live inputs. The examples and verification inputs remain fictional. No managed model, provider gateway, health integration, warning sender, or real radio traffic was used.
 - Final verification passed 47 Python tests and the JavaScript syntax check. Chromium verified reviewer access, the three-source briefing and planning approval, and responsive layouts at 320, 390 and 1440 pixels.
+
+# Private community intake and source watches
+
+- Added one-way projection of CHIA community prose and allowed-area enforcement before SQLite writes. Scoped HMAC aliases and replay fingerprints preserve idempotency without retaining source identifiers or arbitrary prose.
+- The signed Meshtastic receive path now verifies the frame before minimizing and persisting it. A legacy receiver inbox needs a new dedicated database. Pre-filter hub snapshots are excluded from the operator and inference paths.
+- Added deterministic source freshness watches and documented one optional local Qwen3-4B runtime for constrained planning and explicitly enabled privacy-risk flags. No raw-text model inspection is enabled in the sample.
+- All 52 tests passed. Browser and SQLite checks verified synthetic identifier removal, source watches and responsive presentation. Actual Qwen inference, physical radios and live provider integrations remain pending. No paid usage or purchases incurred.

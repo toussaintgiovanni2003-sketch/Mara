@@ -57,6 +57,15 @@ class RadioBench:
         )
 
     def receive(self, packet: dict, *, now: int) -> CheckIn | Receipt | None:
+        event = self.decode(packet)
+        if isinstance(event, Receipt):
+            self.household.peer.accept_receipt(event, from_peer=self.remote_peer, now=now)
+        elif isinstance(event, CheckIn):
+            self.household.peer.receive(event, from_peer=self.remote_peer, now=now)
+        return event
+
+    def decode(self, packet: dict) -> CheckIn | Receipt | None:
+        """Verify route and signature before returning an in-memory envelope."""
         if (packet.get("from"), packet.get("to"), packet.get("channel")) != (
             self.remote_node, self.local_node, self.channel,
         ):
@@ -78,15 +87,11 @@ class RadioBench:
             "destination": self.household.peer.identity, "expires_at": expires_at,
         }
         if kind in (3, 4) and not body:
-            receipt = Receipt(**fields, acknowledged=kind == 4)
-            self.household.peer.accept_receipt(receipt, from_peer=self.remote_peer, now=now)
-            return receipt
+            return Receipt(**fields, acknowledged=kind == 4)
         if kind >= len(STATUSES) or not body or not 0 < body[0] < len(body):
             raise ValueError("Invalid radio frame body")
         end = 1 + body[0]
         report = ReportInput(
             name=body[1:end].decode("utf-8"), status=STATUSES[kind], message=body[end:].decode("utf-8"),
         )
-        check_in = CheckIn(**fields, report=report)
-        self.household.peer.receive(check_in, from_peer=self.remote_peer, now=now)
-        return check_in
+        return CheckIn(**fields, report=report)

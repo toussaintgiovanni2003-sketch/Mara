@@ -20,7 +20,8 @@ EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "coordination"
 def client(tmp_path, monkeypatch):
     config = Config.model_validate_json((EXAMPLE / "config.json").read_bytes())
     config.procedure_file = EXAMPLE / "procedures.json"
-    for env in [config.reviewer_token_env, *(source.token_env for source in config.sources.values())]:
+    config.model = None
+    for env in [config.privacy_key_env, config.reviewer_token_env, *(source.token_env for source in config.sources.values())]:
         monkeypatch.setenv(env, env + "x" * 40)
     with TestClient(create_app(config, tmp_path / "hub.sqlite3")) as test_client:
         yield test_client
@@ -193,3 +194,92 @@ def test_receiver_can_recover_persisted_checkins_after_restart(tmp_path):
     reopened = Peer(path, "receiver")
     assert reopened.incoming(now=101) == [packet]
     assert reopened.incoming(now=20000) == []
+
+
+def test_chia_minimization_precedes_persistence_and_aliases_source_ids(client):
+    data = common("8685550134") | {
+        "kind": "community", "topic": "other",
+        "text": "My name is Fictional Alia. Write to alias@example.test about the road closure at 17 Fiction Lane.",
+    }
+    path = "/api/ingest/community-example"
+    first = client.post(path, json=data, headers=COMMUNITY)
+    assert first.status_code == 201
+    snapshot = client.get("/api/dashboard", headers=REVIEWER)
+    for token in ("Fictional Alia", "alias@example.test", "8685550134", "Fiction Lane", "input_digest"):
+        assert token not in snapshot.text
+    row, = snapshot.json()["evidence"]
+    assert row["payload"]["text"] == "Access observation reported. Original free text excluded."
+    assert row["payload"]["observed_at"][14:19] == "00:00"
+    assert "possible_contact" in row["privacy"]["flags"]
+    assert client.post(path, json=data, headers=COMMUNITY).status_code == 200
+    assert client.post(path, json=data | {"text": data["text"] + " Changed."}, headers=COMMUNITY).status_code == 409
+    assert client.post(path, json=data | {"area": "17-fiction-lane"}, headers=COMMUNITY).status_code == 403
+
+
+def test_source_watch_uses_states_without_exposing_source_payload(client):
+    watch = "/api/watch"
+    assert client.get(watch, headers=COMMUNITY).status_code == 401
+    assert all(entry["state"] == "no_record" for entry in client.get(watch, headers=REVIEWER).json())
+    data = common() | {"kind": "community", "topic": "access", "text": "Synthetic location cover"}
+    client.post("/api/ingest/community-example", json=data, headers=COMMUNITY)
+    result = client.get(watch, headers=REVIEWER)
+    community = next(row for row in result.json() if row["source"] == "community-example")
+    assert community["state"] == "pending"
+    assert "Synthetic location cover" not in result.text
+
+
+def test_receiver_spools_minimized_signed_checkin_and_rejects_legacy_inbox(tmp_path):
+    from mara.hub.receiver import private_check_in, protect_receiver_database
+    from mara.transport.peer import Peer
+
+    packet = CheckIn(
+        report_id=uuid4(), source="sender", destination="receiver", expires_at=20000,
+        report=ReportInput(name="Fictional Name", status="need_help",
+                           message="Contact test@example.test about the power loss"),
+    )
+    path = tmp_path / "private.sqlite3"
+    peer = Peer(path, "receiver")
+    protect_receiver_database(peer)
+    peer.receive(private_check_in(packet), from_peer="sender", now=100)
+    protect_receiver_database(Peer(path, "receiver"))
+    row, = peer.incoming(now=101)
+    assert row.report_id == packet.report_id
+    assert row.report.name == "Radio site"
+    assert radio_record(row, "example-district").topic == "power"
+    assert b"test@example.test" not in path.read_bytes()
+    assert b"Fictional Name" not in path.read_bytes()
+
+    legacy = Peer(tmp_path / "legacy.sqlite3", "receiver")
+    legacy.receive(packet, from_peer="sender", now=100)
+    with pytest.raises(ValueError, match="new receiver database"):
+        protect_receiver_database(legacy)
+
+
+def test_privacy_model_rejects_arbitrary_content(monkeypatch):
+    import json
+    from mara.hub import planner
+    from mara.hub.privacy import local_privacy_flags
+
+    monkeypatch.setattr(planner, "call_local_model", lambda _: json.dumps({"flags": ["private text"]}))
+    with pytest.raises(ValueError):
+        local_privacy_flags("qwen3:4b", "Synthetic private text")
+
+    monkeypatch.setattr(planner, "call_local_model", lambda _: json.dumps({"flags": ["possible_health_detail"]}))
+    assert local_privacy_flags("qwen3:4b", "Synthetic private text") == ["possible_health_detail"]
+
+
+def test_legacy_raw_data_is_not_returned_to_new_dashboard(tmp_path):
+    from mara.hub.database import HubStore
+    from mara.hub.models import Community
+
+    store = HubStore(tmp_path / "legacy.sqlite3")
+    store.initialize()
+    raw = Community.model_validate(common() | {"kind": "community", "topic": "access", "text": "Synthetic private name"})
+    legacy, _ = store.ingest("legacy-source", raw)
+    with store.connect() as db:
+        db.execute("UPDATE evidence SET decision = 'verified' WHERE id = ?", (legacy["id"],))
+    assert store.dashboard()["evidence"] == []
+    assert store.verified("example-district", "flood", datetime.now(UTC)) == []
+    assert store.watch({"legacy-source": 30})[0]["state"] == "no_record"
+    with pytest.raises(KeyError):
+        store.review("evidence", legacy["id"], "withdrawn", "Legacy test", "test-reviewer")

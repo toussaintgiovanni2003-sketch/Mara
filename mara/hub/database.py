@@ -1,9 +1,11 @@
 import json
 import sqlite3
 from contextlib import closing, contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
+
+from .privacy import VERSION
 
 
 def now():
@@ -48,18 +50,29 @@ class HubStore:
                     decision TEXT NOT NULL, note TEXT NOT NULL, reviewer TEXT NOT NULL, created_at TEXT NOT NULL
                 );
             """)
+            db.execute("BEGIN IMMEDIATE")
+            for table, columns in {
+                "evidence": {"privacy": "TEXT", "input_digest": "TEXT"},
+                "briefs": {"privacy_version": "TEXT"},
+            }.items():
+                existing = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
+                for name, kind in columns.items():
+                    if name not in existing:
+                        db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
 
-    def ingest(self, source, evidence):
+    def ingest(self, source, evidence, *, privacy=None, input_digest=None):
         payload = packed(evidence.model_dump(mode="json"))
         with self.connect() as db:
             result = db.execute("""
-                INSERT INTO evidence(id, source, external_id, area, hazard, kind, inserted_at, expires_at, payload)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(source, external_id) DO NOTHING
+                INSERT INTO evidence(id, source, external_id, area, hazard, kind, inserted_at,
+                                     expires_at, payload, privacy, input_digest)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(source, external_id) DO NOTHING
             """, (uuid4().hex, source, evidence.external_id, evidence.area, evidence.hazard, evidence.kind,
-                  now().isoformat(), evidence.expires_at.astimezone(UTC).isoformat(), payload))
+                  now().isoformat(), evidence.expires_at.astimezone(UTC).isoformat(), payload,
+                  packed(privacy) if privacy else None, input_digest))
             row = db.execute("SELECT * FROM evidence WHERE source = ? AND external_id = ?",
                              (source, evidence.external_id)).fetchone()
-            if row["payload"] != payload:
+            if (row["input_digest"] if input_digest else row["payload"]) != (input_digest or payload):
                 raise Conflict("Source reused an ID for different evidence")
             return self._decode(row), result.rowcount == 1
 
@@ -69,7 +82,9 @@ class HubStore:
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(f"SELECT * FROM {table} WHERE id = ?", (target,)).fetchone()
-            if row is None:
+            if row is None or (kind == "evidence" and row["kind"] == "community" and not row["privacy"]) or (
+                kind == "brief" and row["privacy_version"] != VERSION
+            ):
                 raise KeyError(target)
             prior = "verified" if kind == "evidence" and decision == "withdrawn" else "pending"
             if row["decision"] != prior:
@@ -107,6 +122,7 @@ class HubStore:
                 SELECT * FROM evidence
                 WHERE area = ? AND (hazard = ? OR kind = 'health' OR hazard = 'communications')
                   AND decision = 'verified' AND expires_at > ?
+                  AND (kind <> 'community' OR privacy IS NOT NULL)
                 ORDER BY inserted_at DESC, id DESC LIMIT 30
             """, (area, hazard, when.isoformat()))
             return [self._decode(row) for row in rows]
@@ -114,27 +130,61 @@ class HubStore:
     def add_brief(self, payload):
         with self.connect() as db:
             identity = uuid4().hex
-            db.execute("INSERT INTO briefs(id, created_at, payload) VALUES (?, ?, ?)",
-                       (identity, now().isoformat(), packed(payload)))
+            db.execute("INSERT INTO briefs(id, created_at, payload, privacy_version) VALUES (?, ?, ?, ?)",
+                       (identity, now().isoformat(), packed(payload), VERSION))
             return self._decode(db.execute("SELECT * FROM briefs WHERE id = ?", (identity,)).fetchone())
+
+    def watch(self, sources):
+        stamp = now()
+        output = []
+        with self.connect() as db:
+            for source, age_minutes in sources.items():
+                latest = db.execute("""
+                    SELECT inserted_at, expires_at, decision FROM evidence WHERE source = ?
+                    AND (kind <> 'community' OR privacy IS NOT NULL)
+                    ORDER BY inserted_at DESC, id DESC LIMIT 1
+                """, (source,)).fetchone()
+                state = "no_record"
+                if latest:
+                    received = datetime.fromisoformat(latest["inserted_at"])
+                    expired = datetime.fromisoformat(latest["expires_at"]) <= stamp
+                    stale = stamp - received > timedelta(minutes=age_minutes)
+                    state = "stale_or_expired" if stale or expired else latest["decision"]
+                output.append({
+                    "source": source, "state": state,
+                    "last_ingested_at": latest["inserted_at"] if latest else None,
+                })
+        return output
 
     def dashboard(self):
         with self.connect() as db:
             return {
                 "evidence": [self._decode(row) for row in db.execute(
-                    "SELECT * FROM evidence ORDER BY inserted_at DESC, id DESC LIMIT 50"
+                    "SELECT * FROM evidence WHERE kind <> 'community' OR privacy IS NOT NULL "
+                    "ORDER BY inserted_at DESC, id DESC LIMIT 50"
                 )],
                 "briefs": [self._decode(row) for row in db.execute(
-                    "SELECT * FROM briefs ORDER BY created_at DESC, id DESC LIMIT 25"
+                    "SELECT * FROM briefs WHERE privacy_version = ? ORDER BY created_at DESC, id DESC LIMIT 25",
+                    (VERSION,)
                 )],
                 "counts": [dict(row) for row in db.execute(
-                    "SELECT kind, decision, COUNT(*) AS count FROM evidence GROUP BY kind, decision"
+                    "SELECT kind, decision, COUNT(*) AS count FROM evidence "
+                    "WHERE kind <> 'community' OR privacy IS NOT NULL GROUP BY kind, decision"
                 )],
-                "reviews": [dict(row) for row in db.execute("SELECT * FROM reviews ORDER BY id DESC LIMIT 50")],
+                "reviews": [dict(row) for row in db.execute("""
+                    SELECT id, target_kind, target_id, decision, reviewer, created_at FROM reviews
+                    WHERE (target_kind = 'evidence' AND target_id IN (
+                        SELECT id FROM evidence WHERE kind <> 'community' OR privacy IS NOT NULL
+                    )) OR (target_kind = 'brief' AND target_id IN (SELECT id FROM briefs WHERE privacy_version = ?))
+                    ORDER BY id DESC LIMIT 50
+                """, (VERSION,))],
             }
 
     @staticmethod
     def _decode(row):
         record = dict(row)
         record["payload"] = json.loads(record["payload"])
+        record.pop("input_digest", None)
+        if record.get("privacy"):
+            record["privacy"] = json.loads(record["privacy"])
         return record

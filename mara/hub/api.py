@@ -3,6 +3,7 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
+from urllib.error import URLError
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from fastapi.exceptions import RequestValidationError
@@ -11,8 +12,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import Field, TypeAdapter
 
 from .database import Conflict, HubStore, now
-from .models import BriefRequest, DraftReview, Evidence, Key, Kind, Procedure, Review, StrictShape
+from .models import BriefRequest, Community, DraftReview, Evidence, Key, Kind, Procedure, Review, StrictShape
 from .planner import assess_options, plan, retrieve
+from .privacy import VERSION, aliases, local_privacy_flags, minimize
 
 STATIC = Path(__file__).parent / "static"
 
@@ -20,6 +22,8 @@ STATIC = Path(__file__).parent / "static"
 class Source(StrictShape):
     kind: Kind
     token_env: Key
+    allowed_areas: list[Key] = Field(default_factory=list)
+    watch_age_minutes: Annotated[int, Field(ge=5, le=43200)] = 180
 
 
 class Config(StrictShape):
@@ -28,6 +32,8 @@ class Config(StrictShape):
     reviewer_token_env: Key
     sources: dict[Key, Source]
     procedure_file: Path
+    privacy_key_env: Key = "MARA_DEIDENT_KEY"
+    privacy_model_enabled: bool = False
     model: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_.:/-]{1,96}$")] | None = None
 
 
@@ -39,15 +45,21 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
     async def lifespan(app):
         selected = config or Config.model_validate_json(Path(os.environ["MARA_HUB_CONFIG"]).read_bytes())
         reviewer_secret = os.environ[selected.reviewer_token_env]
-        sources = {name: (entry.kind, os.environ[entry.token_env]) for name, entry in selected.sources.items()}
-        secrets = [reviewer_secret, *(secret for _, secret in sources.values())]
+        sources = {name: (entry, os.environ[entry.token_env]) for name, entry in selected.sources.items()}
+        privacy_key = os.environ[selected.privacy_key_env]
+        secrets = [reviewer_secret, privacy_key, *(secret for _, secret in sources.values())]
+        if any(entry.kind == "community" and not entry.allowed_areas for entry, _ in sources.values()):
+            raise ValueError("Community sources need an approved coarse area allowlist")
+        if selected.privacy_model_enabled and not selected.model:
+            raise ValueError("Privacy model opt-in requires a local model")
         if any(len(value) < 32 or not value.isascii() for value in secrets) or len(set(secrets)) != len(secrets):
             raise ValueError("Use distinct ASCII tokens of at least 32 characters for each reviewer and source")
         procedures = TypeAdapter(list[Procedure]).validate_json(selected.procedure_file.read_bytes())
         ids = [item.id for item in procedures]
         if len(set(ids)) != len(ids):
             raise ValueError("Procedure IDs must be unique within a loaded policy pack")
-        runtime.update(config=selected, reviewer_secret=reviewer_secret, sources=sources, procedures=procedures)
+        runtime.update(config=selected, reviewer_secret=reviewer_secret, sources=sources, procedures=procedures,
+                       privacy_key=privacy_key)
         store.initialize()
         yield
 
@@ -92,12 +104,28 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
         entry = runtime["sources"].get(source)
         if entry is None:
             raise HTTPException(401, "Invalid credentials")
-        kind, token = entry
+        settings, token = entry
         authorized(authorization, token)
-        if kind != evidence.kind:
+        if settings.kind != evidence.kind:
             raise HTTPException(403, "Source cannot submit this evidence type")
+        privacy = None
+        digest = None
+        if isinstance(evidence, Community):
+            if evidence.area not in settings.allowed_areas:
+                raise HTTPException(403, "Area is not approved for this source")
+            config = runtime["config"]
+            identity, digest = aliases(runtime["privacy_key"], source, evidence)
+            original = evidence.text
+            evidence, flags = minimize(evidence, identity)
+            privacy = {"version": VERSION, "flags": flags, "mode": "rules"}
+            if config.privacy_model_enabled:
+                try:
+                    model_flags = local_privacy_flags(config.model, original)
+                    privacy = {"version": VERSION, "flags": sorted(set(flags + model_flags)), "mode": "local-model"}
+                except (URLError, OSError, ValueError, TypeError, KeyError, AttributeError):
+                    privacy["mode"] = "rules:model_unavailable_or_invalid"
         try:
-            row, created = store.ingest(source, evidence)
+            row, created = store.ingest(source, evidence, privacy=privacy, input_digest=digest)
         except Conflict as error:
             raise HTTPException(409, str(error)) from error
         response.status_code = 201 if created else 200
@@ -114,6 +142,11 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
     @app.get("/api/dashboard", dependencies=[Depends(reviewer)])
     def dashboard():
         return store.dashboard()
+
+    @app.get("/api/watch", dependencies=[Depends(reviewer)])
+    def watch():
+        max_ages = {name: entry.watch_age_minutes for name, (entry, _) in runtime["sources"].items()}
+        return store.watch(max_ages)
 
     @app.post("/api/evidence/{identity}/review", dependencies=[Depends(reviewer)])
     def verify(identity: Key, payload: Review):
