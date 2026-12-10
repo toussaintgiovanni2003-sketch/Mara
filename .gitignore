@@ -7,3 +7,6 @@ data/
 *.apk
 *.apk.idsig
 *.keystore
+
+/drill.key
+/*.sqlite3

@@ -59,3 +59,10 @@
 - Added a reproducible APK build procedure and an Android UI design prompt centered on the household roster and confirmed evidence.
 - All 28 Python tests passed, including signature tampering, cross-household rejection, and persistent revocation. Built the debug APK with Android SDK tools 35.0.0 and verified APK signing, alignment, manifest, and the packaged model asset.
 - Physical installation, browser/API household isolation, automatic roster distribution, payload confidentiality, and radio integration remain pending. The APK demo is local to one phone.
+
+# Transport Phase 3 bench preparation
+
+- Added an optional Meshtastic serial adapter with a 200-byte directed, signed frame, explicit receipt replay, and an operator-run drill CLI. The web and Android practice apps remain independent of the GPL-3.0 Meshtastic SDK.
+- All 31 Python tests passed. A fake radio link verified storage, duplicate handling, separate human evidence, expiry, signature failure, route filtering and the UTF-8 size boundary.
+- Installed the pinned SDK 2.7.11 locally and checked its serial/send signatures, application port, payload constant and decoded packet fields with a synthetic protobuf.
+- No USB Meshtastic radios were attached. Physical airtime, firmware behavior, and phone integration remain unverified. RADIO_BENCH.md documents the two-radio drill.

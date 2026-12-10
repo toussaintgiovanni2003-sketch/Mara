@@ -29,3 +29,7 @@ The simulator checks packet identity against a trusted endpoint supplied by the 
 The signed simulator layer pairs devices by manually verified Ed25519 public-key fingerprints and persists its allowlist in SQLite. Each signature binds the serialized packet to the local household ID. The receiving peer rejects packets from unknown or locally revoked keys before applying a report or receipt. Revocation takes effect on each peer that receives the roster change. It cannot erase history from a disconnected device.
 
 This is an authenticated simulator prototype. It does not encrypt payloads, implement browser/API household access, provision production signing keys, or distribute roster changes automatically. The Android standalone practice APK exercises a single phone locally while mobile pairing and radio work continue.
+
+## Phase 3 progress
+
+The directed signed radio frame, optional Python adapter, operator CLI and fake-radio checks are implemented. The [two-radio drill](RADIO_BENCH.md) is the remaining physical acceptance test. The first drill uses zero relay hops, one recipient, and manual retry.
