@@ -53,10 +53,16 @@ class HouseholdPeer:
         if fingerprint(key) != verified_fingerprint:
             raise ValueError("Device fingerprint did not match the verified fingerprint")
         with closing(sqlite3.connect(self.peer.path)) as db, db:
+            public = key.public_bytes_raw()
             try:
-                db.execute("INSERT INTO household_devices VALUES (?, ?)", (identity, key.public_bytes_raw()))
+                db.execute(
+                    "INSERT INTO household_devices VALUES (?, ?) ON CONFLICT(id) DO NOTHING",
+                    (identity, public),
+                )
             except sqlite3.IntegrityError as error:
-                raise ValueError("Device or key already enrolled") from error
+                raise ValueError("Key already enrolled for another device") from error
+            if db.execute("SELECT public_key FROM household_devices WHERE id = ?", (identity,)).fetchone()[0] != public:
+                raise ValueError("Device already enrolled with another key")
 
     def revoke(self, identity: str):
         with closing(sqlite3.connect(self.peer.path)) as db, db:
@@ -89,6 +95,19 @@ class HouseholdPeer:
             return self.peer.receive(packet, from_peer=packet.source, now=now)
         self.peer.accept_receipt(packet, from_peer=packet.source, now=now)
         return None
+
+    def sign_radio(self, destination: str, frame: bytes) -> bytes:
+        self._public_key(destination)
+        return self.signing_key.sign(self._radio_bytes(self.peer.identity, destination, frame))
+
+    def verify_radio(self, source: str, frame: bytes, signature: bytes):
+        try:
+            self._public_key(source).verify(signature, self._radio_bytes(source, self.peer.identity, frame))
+        except InvalidSignature as error:
+            raise ValueError("Radio packet signature failed") from error
+
+    def _radio_bytes(self, source: str, destination: str, frame: bytes) -> bytes:
+        return b"MaRa radio v1\x00" + self.household.bytes + source.encode() + b"\x00" + destination.encode() + b"\x00" + frame
 
     def _public_key(self, identity: str) -> Ed25519PublicKey:
         with closing(sqlite3.connect(self.peer.path)) as db:
