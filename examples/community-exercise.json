@@ -1,0 +1,13 @@
+{
+  "mode": "exercise",
+  "as_of": "2026-09-17T10:15:00-04:00",
+  "reports": [
+    {"id":"SR-01","site":"cedar-church","observed_at":"2026-09-17T10:05:00-04:00","channel":"lora-simulated","status":"need_help","text":"Drinking water running low; only two bottles remain."},
+    {"id":"SR-01","site":"cedar-church","observed_at":"2026-09-17T10:05:00-04:00","channel":"voice","status":"need_help","text":"Drinking water running low; only two bottles remain."},
+    {"id":"SR-02","site":"breadfruit-school","observed_at":"2026-09-17T10:06:00-04:00","channel":"voice","status":"need_help","text":"Shelter at capacity; no spaces available."},
+    {"id":"SR-03","site":"mango-community-centre","observed_at":"2026-09-17T10:07:00-04:00","channel":"paper","status":"need_help","text":"Bridge route blocked near the site."},
+    {"id":"SR-04","site":"mango-community-centre","observed_at":"2026-09-17T10:08:00-04:00","channel":"voice","status":"need_help","text":"The radio lost signal during the last scheduled check."},
+    {"id":"SR-05","site":"breadfruit-school","observed_at":"2026-09-17T09:25:00-04:00","channel":"paper","status":"safe","text":"Everyone accounted for at the previous check."},
+    {"id":"SR-06","site":"cedar-church","observed_at":"2026-09-17T10:10:00-04:00","channel":"local-app","status":"sos","text":"Please check on us. More details to follow."}
+  ]
+}
