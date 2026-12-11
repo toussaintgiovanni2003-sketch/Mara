@@ -360,3 +360,73 @@ def test_evidence_details_requires_reviewer_and_returns_minimized_evidence(clien
     assert response.json()["payload"]["text"] == "Access observation reported. Original free text excluded."
     assert "someone@example.test" not in response.text
     assert client.get("/api/evidence/not-found", headers=REVIEWER).status_code == 404
+
+
+def test_openemr_summary_reaches_health_inbox_and_map(client):
+    from mara.hub.health_exports import AggregateProfile, fhir_summary
+
+    profile = AggregateProfile.model_validate_json((EXAMPLE / "health-profile.json").read_bytes())
+    report = {
+        "resourceType": "MeasureReport", "type": "summary", "status": "complete",
+        "measure": profile.fhir_measure, "date": datetime.now(UTC).isoformat(),
+        "period": {"start": "2026-11-30", "end": "2026-12-06"},
+        "group": [{"population": [
+            {"code": {"coding": [{"code": "numerator"}]}, "count": 5},
+            {"code": {"coding": [{"code": "denominator"}]}, "count": 150},
+        ]}],
+    }
+    health = fhir_summary(report, profile, 2, 3).model_dump(mode="json")
+    path = "/api/ingest/health-example"
+    assert client.post(path, json=health | {"area": "unapproved"}, headers=HEALTH).status_code == 403
+    posted = client.post(path, json=health, headers=HEALTH)
+    assert posted.status_code == 201
+    row, = client.get("/api/dashboard", headers=REVIEWER).json()["health_evidence"]
+    assert row["id"] == posted.json()["id"]
+    assert row["payload"]["count"] is None
+    assert row["payload"]["encounters"] is None
+    assert row["payload"]["export_format"] == "fhir-measure-report"
+    assert client.get("/api/map", headers=HEALTH).status_code == 401
+    areas = {area["id"]: area for area in client.get("/api/map", headers=REVIEWER).json()}
+    assert areas["example-district"]["streams"]["health"] == {"current": 0, "pending": 1, "received": 1}
+    assert areas["example-tobago"]["streams"] == {}
+
+
+def test_calibration_and_warning_follow_verified_evidence(client):
+    stamp = datetime.now(UTC)
+    valid_at = stamp - timedelta(minutes=10)
+    weather = common() | {
+        "kind": "weather", "metric": "rainfall_mm", "valid_at": valid_at.isoformat(),
+        "accumulation_minutes": 60,
+    }
+    ids = []
+    for role, value in [("forecast", 28), ("observation", 24)]:
+        issue_at = valid_at - timedelta(hours=2) if role == "forecast" else valid_at
+        record = weather | {"report_type": role, "value": value, "external_id": role,
+                            "observed_at": issue_at.isoformat()}
+        posted = client.post("/api/ingest/weather-example", json=record, headers=headers("MARA_WEATHER_TOKEN"))
+        assert posted.status_code == 201
+        identity = posted.json()["id"]
+        ids.append(identity)
+        reviewed = client.post(f"/api/evidence/{identity}/review", headers=REVIEWER,
+                               json={"decision": "verified", "note": "Fictional source checked"})
+        assert reviewed.status_code == 200
+    result = client.get("/api/surveillance/example-district", headers=REVIEWER).json()
+    pair, = result["calibration"]
+    assert pair["forecast_minus_observation"] == 4
+    assert pair["evidence_ids"] == ids
+
+    brief = client.post("/api/briefs", headers=REVIEWER,
+                        json={"area": "example-district", "hazard": "flood"}).json()
+    path = f"/api/briefs/{brief['id']}/warning-draft"
+    assert client.get(path, headers=REVIEWER).status_code == 409
+    approved = client.post(f"/api/briefs/{brief['id']}/review", headers=REVIEWER,
+                           json={"decision": "approved_for_planning", "note": "Exercise review"})
+    assert approved.status_code == 200
+    warning = client.get(path, headers=REVIEWER).json()
+    assert warning["status"] == "requires_authorization"
+    assert warning["message"].startswith("DRAFT")
+    assert warning["utf8_bytes"] == len(warning["message"].encode())
+    withdrawn = client.post(f"/api/evidence/{ids[0]}/review", headers=REVIEWER,
+                            json={"decision": "withdrawn", "note": "Exercise correction"})
+    assert withdrawn.status_code == 200
+    assert client.get(path, headers=REVIEWER).status_code == 409

@@ -21,3 +21,5 @@ Stage 2 classification uses Python standard-library modules and synthetic exampl
 The signed peer prototype uses [cryptography](https://github.com/pyca/cryptography) for Ed25519. The upstream project offers Apache-2.0 or BSD-3-Clause licensing. Android compilation uses the [Android SDK Build Tools](https://developer.android.com/tools/releases/build-tools) and a JDK. The practice APK uses Android platform APIs and MaRa’s exported model counts without bundling the Python runtime.
 
 The optional USB bench tooling uses the [Meshtastic Python SDK](https://github.com/meshtastic/python) under GPL-3.0 and [PyPubSub](https://github.com/schollii/pypubsub) under BSD-2-Clause. Review the SDK's distribution obligations before combining or packaging it with MaRa.
+
+The coordination map's local coastline is derived from the [Natural Earth 1:10m Admin 0 Countries dataset](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-countries/), distributed in the [public domain](https://www.naturalearthdata.com/about/terms-of-use/).

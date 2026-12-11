@@ -3,18 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Disaster coordination hub</title>
+  <title>Climate resilience hub</title>
   <link rel="stylesheet" href="/static/hub.css">
   <script defer src="/static/hub.js"></script>
 </head>
 <body>
   <header class="masthead"><div class="shell masthead-content">
-    <a class="brand" href="#overview"><span class="brand-mark" aria-hidden="true">+</span> Coordination hub</a>
-    <span>CHIP · CHIA · MaRa</span>
+    <a class="brand" href="#overview"><span class="brand-mark" aria-hidden="true">M</span> Climate resilience hub</a>
+    <span>Trinidad &amp; Tobago</span>
   </div></header>
   <main class="shell">
     <div class="page-title">
-      <div><h1>Evidence and decisions</h1><p class="intro">Disaster risk management workspace · Planning and review only</p></div>
+      <div><h1>Climate resilience</h1><p class="intro">Review forecasts, ground reports and public-health signals in one place.</p></div>
       <button id="refresh" class="secondary" type="button" hidden>Refresh workspace</button>
     </div>
     <form id="access" class="panel access">
@@ -25,13 +25,26 @@
     <div id="workspace" hidden>
       <nav aria-label="Workspace sections" class="nav">
         <a href="#overview" aria-current="page">Overview</a>
-        <a href="#evidence-view">Evidence</a>
-        <a href="#surveillance-view">Surveillance</a>
-        <a href="#brief-view">Planning briefs</a>
+        <a href="#evidence-view">Climate &amp; ground</a>
+        <a href="#health-view">Health reports</a>
+        <a href="#surveillance-view">Data quality</a>
+        <a href="#brief-view">Plans &amp; warnings</a>
       </nav>
       <section id="overview" data-view>
-        <div class="heading"><h2>Source coverage</h2><p id="model-status" class="meta"></p></div>
+        <div class="heading"><h2>Situational overview</h2></div>
         <div id="counts" class="metrics"></div>
+        <section class="panel map-panel">
+          <div class="heading"><div><h2>Coverage map</h2><p class="meta">Area-level reporting coverage. Markers represent configured areas.</p></div>
+          <div><label for="map-stream">Map layer</label><select id="map-stream"><option value="weather">Climate &amp; forecasts</option><option value="health">Health reports</option><option value="community">Ground reports</option></select></div></div>
+          <div class="map-layout">
+            <svg id="area-map" viewBox="0 0 640 500" aria-label="Map of Trinidad and Tobago">
+              <image href="/static/trinidad-tobago.svg" width="640" height="500"/>
+              <text x="450" y="116">Tobago</text><text x="155" y="390">Trinidad</text>
+              <g id="map-pins"></g>
+            </svg>
+            <div><div id="map-areas" class="area-list"></div><p class="meta map-credit">Coastline by Natural Earth</p></div>
+          </div>
+        </section>
         <section class="panel">
           <h2>Source watch</h2>
           <p class="meta">Last received records by registered source. A missing record leaves conditions unknown.</p>
@@ -40,14 +53,21 @@
         <details class="panel history"><summary>Recent review history</summary><div id="reviews"></div></details>
       </section>
       <section id="evidence-view" data-view hidden>
-        <div class="heading"><h2>Incoming evidence</h2><p class="meta" id="evidence-count" role="status"></p></div>
+        <div class="heading"><h2>Forecasts and ground reports</h2><p class="meta" id="evidence-count" role="status"></p></div>
         <form id="evidence-filter" class="panel form-row" role="search" aria-label="Filter evidence">
-          <div><label for="evidence-type">Stream</label><select id="evidence-type"><option value="">All streams</option><option value="weather">Weather</option><option value="health">Aggregate health</option><option value="community">Community</option></select></div>
+          <div><label for="evidence-type">Stream</label><select id="evidence-type"><option value="">All streams</option><option value="weather">Weather</option><option value="community">Community</option></select></div>
           <div><label for="evidence-state">Review state</label><select id="evidence-state"><option value="">Any state</option><option value="pending">Pending review</option><option value="verified">Verified</option><option value="rejected">Rejected</option><option value="withdrawn">Withdrawn</option></select></div>
           <div class="grow"><label for="evidence-search">Search by area, source, or record ID</label><input id="evidence-search" type="search"></div>
           <button class="secondary" type="reset">Clear filters</button>
         </form>
         <div id="evidence" class="card-grid"></div>
+      </section>
+      <section id="health-view" data-view hidden>
+        <div class="heading"><div><h2>Health reports</h2><p class="meta">Review area-level symptom reports from approved health sources, including OpenEMR aggregate exports.</p></div></div>
+        <section class="panel health-sources"><h3>Health intake</h3><div id="health-watch"></div><p class="meta">OpenEMR sends a summary FHIR MeasureReport through the health connector. Suppressed counts are hidden at the source.</p></section>
+        <div class="form-row panel health-sources"><div><label for="health-area">Area</label><select id="health-area"><option value="">All areas</option></select></div>
+        <div><label for="health-state">Review state</label><select id="health-state"><option value="">Any state</option><option value="pending">Pending review</option><option value="verified">Verified</option><option value="rejected">Rejected</option><option value="withdrawn">Withdrawn</option></select></div></div>
+        <div id="health-evidence" class="card-grid"></div>
       </section>
       <section id="surveillance-view" data-view hidden>
         <section class="panel" id="surveillance-panel">
@@ -62,7 +82,7 @@
       </section>
       <section id="brief-view" data-view hidden>
         <form id="draft" class="panel">
-          <h2>New planning brief</h2>
+          <h2>New preparedness brief</h2><p id="model-status" class="meta"></p>
           <div class="form-row">
             <div><label for="area">Area code</label><input id="area" name="area" required maxlength="96" placeholder="e.g. example-district" list="known-areas"></div>
             <div><label for="hazard">Hazard</label><select id="hazard" name="hazard"><option>flood</option><option>heat</option><option>dengue</option><option>communications</option><option>other</option></select></div>
@@ -75,7 +95,7 @@
             <button id="add-option" class="secondary" type="button">Add option</button>
           </details>
         </form>
-        <h2 class="section-title">Planning briefs</h2>
+        <h2 class="section-title">Plans and warning drafts</h2>
         <div id="briefs" class="card-grid"></div>
       </section>
       <datalist id="known-areas"></datalist>

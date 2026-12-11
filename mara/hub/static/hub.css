@@ -85,3 +85,25 @@ dialog .heading { margin-bottom: 9px; align-items: center; }
   .signal-comparison { grid-template-columns: 1fr; }
   .masthead-content span { white-space: nowrap; }
 }
+
+:root { background: #f2f6f8; --ink: #173950; --muted: #476473; --line: #cedee3; }
+.masthead { background: #102f46; color: #d4e6ee; }
+.brand-mark { background: #c8e8da; color: #163e36; }
+.page-title { margin-bottom: 15px; }
+.nav a { color: #31566b; }
+.nav a[aria-current="page"] { color: #153f5a; background: #e1edf3; border-color: #285f80; }
+.badge[data-state="pending"], .badge[data-state="review_signal"], .badge[data-state="insufficient_data"] { color: #1d4968; background: #e3eef7; }
+.badge[data-state="withdrawn"], .badge[data-state="rejected"], .badge[data-state="stale_or_expired"] { color: #344d5b; background: #e9eff2; }
+#notice { color: #224c69; }
+.map-panel, .health-sources { margin: 12px 0; }
+.map-layout { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; margin-top: 12px; }
+#area-map { width: 100%; max-height: 430px; background: #ddebF4; border: 1px solid var(--line); border-radius: 9px; }
+#area-map text { fill: #173950; font: 17px system-ui, sans-serif; }
+#area-map circle { fill: #345e7d; stroke: #fff; stroke-width: 3px; }
+#area-map circle[data-current="true"] { fill: #217253; }
+.area-list article + article { border-top: 1px solid var(--line); }
+.area-list article { padding: 8px 0; }
+.area-list a { display: inline-block; margin-top: 3px; color: #1c5375; }
+.map-credit { margin-top: 9px; }
+.warning-preview { width: 100%; min-height: 90px; margin-block: 8px; font: inherit; color: inherit; }
+@media (max-width: 690px) { .map-layout { grid-template-columns: 1fr; } }

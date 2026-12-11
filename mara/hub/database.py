@@ -187,12 +187,52 @@ class HubStore:
                 })
         return output
 
+    def map_coverage(self, configured):
+        with self.connect() as db:
+            rows = db.execute("""
+                SELECT area, kind, COUNT(*) AS received,
+                       SUM(decision = 'verified' AND expires_at > ?) AS current,
+                       SUM(decision = 'pending' AND expires_at > ?) AS pending
+                FROM evidence WHERE (kind <> 'community' OR privacy IS NOT NULL)
+                    AND decision IN ('pending', 'verified')
+                GROUP BY area, kind
+            """, (now().isoformat(),) * 2)
+            areas = {key: {"id": key, **area.model_dump(), "streams": {}} for key, area in configured.items()}
+            for row in rows:
+                entry = areas.setdefault(row["area"], {"id": row["area"], "label": row["area"], "streams": {}})
+                entry["streams"][row["kind"]] = {key: row[key] for key in ("received", "current", "pending")}
+            return list(areas.values())
+
+    def warning_context(self, identity, stamp):
+        with self.connect() as db:
+            row = db.execute("""
+                SELECT * FROM briefs WHERE id = ? AND privacy_version = ?
+            """, (identity, VERSION)).fetchone()
+            if row is None:
+                raise KeyError(identity)
+            brief = self._decode(row)
+            if brief["decision"] != "approved_for_planning":
+                raise Conflict("Approve the brief for planning before preparing a warning draft")
+            snapshot = brief["payload"]
+            for record in snapshot["evidence"]:
+                current = db.execute("SELECT decision, expires_at FROM evidence WHERE id = ?",
+                                     (record["id"],)).fetchone()
+                if not current or current["decision"] != "verified" or current["expires_at"] <= stamp.isoformat():
+                    raise Conflict("Brief evidence has expired or been withdrawn. Create a fresh brief.")
+            if any(p["valid_until"] and datetime.fromisoformat(p["valid_until"]) <= stamp
+                   for p in snapshot["procedures"]):
+                raise Conflict("A brief procedure has expired. Create a fresh brief.")
+            return snapshot
+
     def dashboard(self):
         with self.connect() as db:
             return {
                 "evidence": [self._decode(row) for row in db.execute(
                     "SELECT * FROM evidence WHERE kind <> 'community' OR privacy IS NOT NULL "
                     "ORDER BY inserted_at DESC, id DESC LIMIT 50"
+                )],
+                "health_evidence": [self._decode(row) for row in db.execute(
+                    "SELECT * FROM evidence WHERE kind = 'health' ORDER BY inserted_at DESC, id DESC LIMIT 50"
                 )],
                 "briefs": [self._decode(row) for row in db.execute(
                     "SELECT * FROM briefs WHERE privacy_version = ? ORDER BY created_at DESC, id DESC LIMIT 25",

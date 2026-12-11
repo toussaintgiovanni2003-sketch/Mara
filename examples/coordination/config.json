@@ -11,7 +11,11 @@
     "health-example": {
       "kind": "health",
       "token_env": "MARA_HEALTH_TOKEN",
-      "watch_age_minutes": 11520
+      "watch_age_minutes": 11520,
+      "allowed_areas": [
+        "example-district",
+        "example-tobago"
+      ]
     },
     "community-example": {
       "kind": "community",
@@ -43,5 +47,17 @@
       "min_rate_per_1000": 30,
       "baseline_ratio": 1.5
     }
-  ]
+  ],
+  "map_areas": {
+    "example-district": {
+      "label": "Exercise-Trinidad",
+      "latitude": 10.49,
+      "longitude": -61.31
+    },
+    "example-tobago": {
+      "label": "Exercise-Tobago",
+      "latitude": 11.22,
+      "longitude": -60.69
+    }
+  }
 }

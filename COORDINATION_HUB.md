@@ -1,11 +1,11 @@
 # CHIP / CHIA / MaRa coordination hub
 
-The hub is a private receiver and planning workspace. Source adapters submit records to a common, versioned-by-deployment API contract. Human reviewers verify or reject source evidence. The agent uses a scoped snapshot of current, verified records and applicable procedure excerpts to draft review tasks. Reviewers can compare equipment staging options and approve a brief for planning. The hub has no live public-warning, dispatch or radio transmission endpoint.
+The hub is a private climate resilience workspace for hazard monitoring, preparedness and response review. Source adapters submit records to a common, versioned-by-deployment API contract. Human reviewers verify or reject source evidence. The agent uses a scoped snapshot of current, verified records and applicable procedure excerpts to draft review tasks. Reviewers can compare equipment staging options and approve a brief for planning. It can prepare a compact warning draft for separate agency authorization and manual handoff.
 
 | Input | Supported now | Boundary |
 | --- | --- | --- |
 | CHIP weather | Open-Meteo hourly temperature and precipitation connector; normalized JSON push or HTTPS pull for other providers | Open-Meteo records are model data, not official Trinidad and Tobago warnings. Meteorological service adapters need an authorized feed and a mapping to the normalized schema. |
-| CHIP health | Authenticated normalized JSON push or HTTPS pull for approved aggregates | No patient records. An upstream custodian owns aggregation, reporting periods, case definitions and suppression. The prototype rejects counts below 11, which is an input check rather than a disclosure-control policy. No live OpenEMR or DHIS2 connection is configured. |
+| CHIP health | Authenticated normalized JSON push or HTTPS pull; source-side FHIR summary MeasureReport and openEHR aggregate connectors | No patient records. An upstream custodian owns aggregation, reporting periods, case definitions and suppression. The prototype rejects counts below 11, which is an input check rather than a disclosure-control policy. No live OpenEMR or DHIS2 connection is configured. |
 | CHIA community reporting | Same scoped API for registered apps or reviewed provider gateways | The platform gateway must verify any WhatsApp webhook, remove identifiers and map permitted observations before submitting. There is no native WhatsApp integration or raw voice intake. |
 | MaRa receiver | Optional USB Meshtastic receiver using existing signed bench frames and authorized peer fingerprints | A radio replay uses the original ID. It cannot establish observation time from a frame that lacks it. USB testing and frequency/channel approval remain pending. No automatic ham gateway or outbound send. |
 
@@ -28,6 +28,13 @@ Open the dashboard at the hub origin from the same computer. See [privacy, watch
 
 See `/docs` for the normalized evidence schema. One token is bound to one configured source and evidence kind. Sources never set their own verification status. Use a stable upstream ID. Replays with identical content return the same stored ID. A different payload with the same source and ID returns HTTP 409, so the adapter should provide a separately identified correction and a reviewer should account for both records.
 
+## Review workspace
+
+- **Overview** shows source freshness and a Trinidad and Tobago map with switchable climate, ground and health layers. Configure area labels and representative coordinates under `map_areas`. The count beside a marker is the number of retained records. No reported conditions are inferred from the lack of a marker or record. The map uses a local coastline asset and does not access a tile service.
+- **Climate & ground** shows weather forecasts, instrument observations, and reports from approved apps or the MaRa receiver. **Health reports** is an independent inbox for aggregate symptom reports and associated source status.
+- **Data quality** checks reporting coverage, comparable feeds, exercise symptom thresholds and verified forecast-to-observation pairs. Pairs must have the same area, metric, validity time and rainfall interval. The display reports the difference without automatically adjusting the source forecast.
+- **Plans & warnings** shows cited planning tasks and allows preparation of a short draft from an approved climate brief. Evidence is checked again for validity and withdrawal. The displayed length is UTF-8 text size before any radio framing; actual fit, transmission and receipt are separate validation tasks.
+
 ## Connect sources
 
 Pull Open-Meteo values at coordinates chosen by the authorized operator:
@@ -39,6 +46,15 @@ python -m mara.hub.connectors --hub http://127.0.0.1:3000 \
 ```
 
 For a health or certified reporting API, configure a provider adapter or controlled HTTPS endpoint returning an array of records in the relevant evidence shape. Use `feed https://...` with `--feed-token-env` for provider credentials. Use `json path/to/normalized.json` for local import. These are one-shot jobs suitable for a scheduler. Feed URLs come from the operator rather than server requests. Start with an approved source inventory, stable area codes and case definitions. Counts marked suppressed or missing use a null count and remain distinct from observations.
+
+For OpenEMR, have a source-side process produce the agreed, unstratified FHIR R4 summary `MeasureReport`. Configure the authorized area, measure URL, case definition and cohort version in the aggregation profile. The installation needs an approved export or reporting adapter. The hub does not query the patient API.
+
+```sh
+python -m mara.hub.connectors --hub http://127.0.0.1:3000 \
+  --source health-example --token-env MARA_HEALTH_TOKEN health-export \
+  /path/to/approved-summary.json --format fhir \
+  --profile examples/coordination/health-profile.json --reporting-sites 4 --expected-sites 5
+```
 
 For a receiver beside the radio, install `requirements-bench.txt` and use `python -m mara.hub.receiver --help`. Supply the verified peer fingerprint, dedicated secondary channel, local and remote radio configuration, and a separate receiver database. Use the setup guidance in [RADIO_BENCH.md](RADIO_BENCH.md). The receiver verifies the signed bench check-in, then minimizes its name and prose before local storage and forwarding. A separate forwarding loop retries stored unexpired check-ins if the hub is temporarily unavailable. On restart it replays any unexpired records and relies on hub deduplication. An application acknowledgement and dissemination adapter are later work. Configure only approved frequencies, equipment and channels after local verification.
 
