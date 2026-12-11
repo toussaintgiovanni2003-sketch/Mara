@@ -345,3 +345,18 @@ def test_verified_implausible_weather_is_flagged_and_excluded_from_planning(clie
                         json={"area": "example-district", "hazard": "flood"}).json()
     assert brief["payload"]["evidence"] == []
     assert brief["payload"]["weather_quality"][0]["issues"] == ["outside_exercise_plausibility_band"]
+
+
+def test_evidence_details_requires_reviewer_and_returns_minimized_evidence(client):
+    data = common("synthetic-view") | {
+        "kind": "community", "topic": "access",
+        "text": "Fictional Cedar Road report from someone@example.test",
+    }
+    identity = client.post("/api/ingest/community-example", json=data, headers=COMMUNITY).json()["id"]
+    path = "/api/evidence/" + identity
+    assert client.get(path, headers=COMMUNITY).status_code == 401
+    response = client.get(path, headers=REVIEWER)
+    assert response.status_code == 200
+    assert response.json()["payload"]["text"] == "Access observation reported. Original free text excluded."
+    assert "someone@example.test" not in response.text
+    assert client.get("/api/evidence/not-found", headers=REVIEWER).status_code == 404

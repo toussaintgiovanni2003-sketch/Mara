@@ -110,3 +110,10 @@
 - Added source-side adapters for an approved FHIR summary MeasureReport and an aggregate openEHR AQL result. Patient-level input is outside the contract. Small released counts are suppressed at the source and never enter the hub through these adapters.
 - Corrected verification of expired health aggregates for the historical baseline while continuing to exclude them from current planning evidence.
 - The default suite passed 67 tests. Chromium verified a fictional health review signal and disagreements between matched weather feeds. No health reporters, clinical feeds, or operational thresholds were connected.
+
+# Reviewer dashboard
+
+- Separated the dashboard into Overview, Evidence, Surveillance and Planning briefs. Added stream and review counts, source receipt status, filters, and linked evidence behind surveillance findings and planning recommendations.
+- Added authenticated access to individual evidence records with the existing community privacy filter applied to the detail endpoint.
+- The default suite passed 68 tests with two opt-in Ollama tests skipped. The JavaScript syntax and diff checks passed. Chromium verified navigation, filtering, review updates, evidence dialogs, and layouts at 320, 390 and 1300 pixels with fictional data.
+- The dashboard records review inside the hub. Live feeds, physical radio acceptance, and agency approval of thresholds and procedures remain open.
