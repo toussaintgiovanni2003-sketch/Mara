@@ -2,6 +2,8 @@ const byId = id => document.getElementById(id);
 let token = "";
 let busy = false;
 let latestEvidence = [];
+let latestHealth = [];
+let mapAreas = [];
 const streamLabels = {weather: "Weather", health: "Aggregate health", community: "Community"};
 const stateLabels = {
   pending: "Pending review", verified: "Verified", rejected: "Rejected", withdrawn: "Withdrawn",
@@ -10,7 +12,7 @@ const stateLabels = {
 };
 const labelFor = value => stateLabels[value] ?? String(value).replaceAll("_", " ");
 const formatTime = value => value ? new Date(value).toLocaleString("en-TT", {
-  timeZone: "UTC", timeZoneName: "short", year: "numeric", month: "short", day: "numeric",
+  timeZone: "America/Port_of_Spain", timeZoneName: "short", year: "numeric", month: "short", day: "numeric",
   hour: "2-digit", minute: "2-digit",
 }) : "Unknown";
 
@@ -103,6 +105,10 @@ function evidenceCard(item, interactive = true) {
   const heading = node("div", "", "card-heading");
   heading.append(node("h3", streamLabels[item.kind] + " · " + item.area), badge(item.decision));
   article.append(heading, node("p", item.source + " · " + item.hazard, "meta"), node("p", summarize(payload)));
+  if (item.kind === "health") {
+    const formats = {"fhir-measure-report": "FHIR summary · OpenEMR-compatible", "openehr-aql": "openEHR aggregate"};
+    article.append(node("p", formats[payload.export_format] || "Normalized aggregate", "meta"));
+  }
   if (payload.reporting_sites != null) {
     article.append(node("p", "Reporting coverage: " + payload.reporting_sites + " of " + payload.expected_sites + " sites", "meta"));
   }
@@ -130,12 +136,69 @@ function renderEvidence() {
   const type = byId("evidence-type").value;
   const state = byId("evidence-state").value;
   const query = byId("evidence-search").value.trim().toLowerCase();
-  const rows = latestEvidence.filter(item => (!type || item.kind === type) && (!state || item.decision === state) &&
+  const rows = latestEvidence.filter(item => item.kind !== "health" && (!type || item.kind === type) && (!state || item.decision === state) &&
     (!query || [item.area, item.source, item.id].some(value => value.toLowerCase().includes(query))));
-  byId("evidence-count").textContent = "Showing " + rows.length + " of " + latestEvidence.length + " recent records";
+  byId("evidence-count").textContent = "Showing " + rows.length + " of " + latestEvidence.filter(item => item.kind !== "health").length + " recent records";
   byId("evidence").replaceChildren(...(rows.length ? rows.map(item => evidenceCard(item))
     : [node("p", "No matching records.", "empty")]));
 }
+
+function renderHealth() {
+  const area = byId("health-area").value;
+  const state = byId("health-state").value;
+  const records = latestHealth.filter(item => (!area || item.area === area) && (!state || item.decision === state));
+  byId("health-evidence").replaceChildren(...(records.length ? records.map(item => evidenceCard(item))
+    : [node("p", "No recent health reports match these filters.", "empty")]));
+}
+
+function renderMap() {
+  const kind = byId("map-stream").value;
+  const svg = "http://www.w3.org/2000/svg";
+  const pins = [];
+  const cards = mapAreas.map(area => {
+    const coverage = area.streams[kind];
+    const label = area.label.replaceAll("-", " ");
+    const card = node("article", "");
+    card.append(node("h3", label), node("p", coverage
+      ? coverage.current + " current verified · " + coverage.pending + " current pending · " + coverage.received + " retained"
+      : "No reports received for this layer", "meta"));
+    if (area.latitude == null) {
+      card.append(node("p", "Area marker unavailable", "meta"));
+    } else {
+      const pin = document.createElementNS(svg, "circle");
+      pin.setAttribute("cx", (area.longitude + 62.05) * 360);
+      pin.setAttribute("cy", (11.45 - area.latitude) * 375);
+      pin.setAttribute("r", 9);
+      pin.dataset.current = Boolean(coverage?.current);
+      const title = document.createElementNS(svg, "title");
+      title.textContent = label;
+      pin.append(title);
+      pins.push(pin);
+    }
+    const link = node("a", "Review " + label);
+    link.href = kind === "health" ? "#health-view" : "#evidence-view";
+    link.addEventListener("click", () => {
+      if (kind === "health") {
+        byId("health-area").value = area.id;
+        byId("health-state").value = "";
+        renderHealth();
+      } else {
+        byId("evidence-type").value = kind;
+        byId("evidence-state").value = "";
+        byId("evidence-search").value = area.id;
+        renderEvidence();
+      }
+    });
+    card.append(link);
+    return card;
+  });
+  byId("map-pins").replaceChildren(...pins);
+  byId("map-areas").replaceChildren(...(cards.length ? cards : [node("p", "No areas configured or reported.", "empty")]));
+}
+
+byId("map-stream").addEventListener("change", renderMap);
+byId("health-area").addEventListener("change", renderHealth);
+byId("health-state").addEventListener("change", renderHealth);
 
 function evidenceLinks(ids) {
   const row = node("div", "", "row");
@@ -199,11 +262,35 @@ function briefCard(item) {
   if (item.decision === "pending" && (draft.suggestions.length || draft.options?.length)) {
     article.append(reviewForm("/api/briefs/" + item.id + "/review", item.id, "approved_for_planning", "Approve for planning"));
   }
+  if (item.decision === "approved_for_planning" && ["flood", "heat"].includes(draft.hazard)) {
+    const button = node("button", "Prepare warning draft", "secondary");
+    button.type = "button";
+    const output = node("div", "");
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      output.replaceChildren();
+      try {
+        const warning = await request("/api/briefs/" + item.id + "/warning-draft");
+        const preview = node("textarea", "", "warning-preview");
+        preview.value = warning.message;
+        preview.readOnly = true;
+        preview.setAttribute("aria-label", "Warning text for agency review");
+        output.append(preview, node("p", warning.utf8_bytes +
+          " bytes · Agency authorization required before any release.", "meta"), evidenceLinks(warning.evidence_ids));
+      } catch (error) {
+        output.append(node("p", error.message, "meta"));
+      } finally {
+        button.disabled = false;
+      }
+    });
+    article.append(button, output);
+  }
   return article;
 }
 
 async function refresh() {
-  const data = await request("/api/dashboard");
+  const [data, areas] = await Promise.all([request("/api/dashboard"), request("/api/map")]);
+  mapAreas = areas;
   const metrics = Object.entries(streamLabels).map(([kind, name]) => {
     const rows = data.counts.filter(row => row.kind === kind);
     const metric = node("article", "", "metric");
@@ -214,7 +301,14 @@ async function refresh() {
   });
   byId("counts").replaceChildren(...metrics);
   latestEvidence = data.evidence;
+  latestHealth = data.health_evidence;
   renderEvidence();
+  const healthArea = byId("health-area");
+  const selected = healthArea.value;
+  healthArea.replaceChildren(new Option("All areas", ""), ...areas.map(area => new Option(area.label.replaceAll("-", " "), area.id)));
+  healthArea.value = areas.some(area => area.id === selected) ? selected : "";
+  renderHealth();
+  renderMap();
   byId("known-areas").replaceChildren(...[...new Set(data.evidence.map(item => item.area))].sort().map(area => {
     const option = node("option", "");
     option.value = area;
@@ -305,14 +399,18 @@ byId("add-option").addEventListener("click", () => {
 
 async function refreshWatch() {
   const rows = await request("/api/watch");
-  byId("watch").replaceChildren(...rows.map(row => {
+  const watchRow = row => {
     const line = node("div", "", "watch-row");
     const item = node("div", "");
     item.append(node("strong", row.source), node("p",
       row.last_ingested_at ? "Last received " + formatTime(row.last_ingested_at) : "No recorded update", "meta"));
     line.append(item, badge(row.state));
     return line;
-  }));
+  };
+  byId("watch").replaceChildren(...rows.map(watchRow));
+  const health = rows.filter(row => row.kind === "health");
+  byId("health-watch").replaceChildren(...(health.length ? health.map(watchRow)
+    : [node("p", "No aggregate health source is configured.", "meta")]));
 }
 
 setInterval(() => {
@@ -365,6 +463,16 @@ byId("surveillance").addEventListener("submit", event => {
           " · Exercise tolerance " + issue.exercise_tolerance + unit, "meta"));
       }
       card.append(evidenceLinks(issue.evidence_ids));
+      results.push(card);
+    }
+    results.push(node("h3", "Forecast calibration review"));
+    if (!data.calibration.length) results.push(node("p", "No unambiguous verified pairs at matching times and intervals.", "meta"));
+    for (const pair of data.calibration) {
+      const card = node("article", "", "card finding");
+      const unit = pair.metric === "air_temperature_c" ? " °C" : " mm / " + pair.accumulation_minutes + " min";
+      card.append(node("strong", formatTime(pair.valid_at)), node("p",
+        "Forecast " + pair.forecast + unit + " · Observed " + pair.observation + unit +
+        " · Difference " + pair.forecast_minus_observation + unit), evidenceLinks(pair.evidence_ids));
       results.push(card);
     }
     if (!data.issues.length && !data.signals.length) {

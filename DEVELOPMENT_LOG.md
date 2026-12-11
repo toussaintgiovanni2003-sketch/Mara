@@ -117,3 +117,11 @@
 - Added authenticated access to individual evidence records with the existing community privacy filter applied to the detail endpoint.
 - The default suite passed 68 tests with two opt-in Ollama tests skipped. The JavaScript syntax and diff checks passed. Chromium verified navigation, filtering, review updates, evidence dialogs, and layouts at 320, 390 and 1300 pixels with fictional data.
 - The dashboard records review inside the hub. Live feeds, physical radio acceptance, and agency approval of thresholds and procedures remain open.
+
+# Climate resilience workspace
+
+- Reworked the shared blue and green interface around a Trinidad and Tobago coverage map, climate and ground intake, an independent health inbox, data quality, and preparedness plans and warning drafts. The local Natural Earth coastline requires no tile service. Map pins use configured area centroids; no report coordinates or symptom counts appear on the map.
+- Connected the existing OpenEMR-compatible FHIR aggregate and openEHR adapters to an independent health review queue. Source scopes can constrain permitted areas. Added evidence-linked calibration comparisons over compatible, verified forecast and observation pairs.
+- Added compact text preparation after planning approval with a second check for expired or withdrawn evidence and conflicting weather in the brief. The draft requires separate agency authorization and manual handoff. No live OpenEMR installation, actual agency authority, or outbound mesh warning delivery was verified.
+- All 70 default tests passed with two opt-in Ollama tests skipped. Headless Chromium verified all five views, the health layer, review signals, calibration, and draft generation and checked 320 px and 390 px layouts with fictional inputs.
+- Next validate local thresholds and source procedures, evaluate Qwen's evidence-linked gap explanations against the rules baseline, and test outbound warnings with a separately authorized gateway.

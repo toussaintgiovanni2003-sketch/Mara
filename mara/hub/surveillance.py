@@ -150,3 +150,29 @@ def screen(rule: SyndromeRule, rows, stamp):
         threshold_per_1000=round(threshold, 2),
     )
     return result
+
+
+def calibration_pairs(rows, issues):
+    """Expose compatible, verified forecast/observation pairs for manual calibration."""
+    flagged = {identity for issue in issues for identity in issue["evidence_ids"]}
+    groups = defaultdict(lambda: defaultdict(list))
+    for row in rows:
+        data = row["payload"]
+        if row["id"] in flagged or row["decision"] != "verified":
+            continue
+        valid_at = datetime.fromisoformat(data["valid_at"]).astimezone(UTC)
+        if data["report_type"] == "forecast" and datetime.fromisoformat(data["observed_at"]) >= valid_at:
+            continue
+        key = (data["metric"], valid_at, data.get("accumulation_minutes"))
+        groups[key][data["report_type"]].append(row)
+    pairs = []
+    for (metric, valid_at, interval), group in sorted(groups.items(), key=lambda item: item[0][1], reverse=True):
+        if len(group["forecast"]) != 1 or len(group["observation"]) != 1:
+            continue
+        forecast, observation = group["forecast"][0], group["observation"][0]
+        forecast_value, observed_value = (row["payload"]["value"] for row in (forecast, observation))
+        pairs.append({"metric": metric, "valid_at": valid_at.isoformat(), "accumulation_minutes": interval,
+                      "forecast": forecast_value, "observation": observed_value,
+                      "forecast_minus_observation": round(forecast_value - observed_value, 3),
+                      "evidence_ids": [forecast["id"], observation["id"]]})
+    return pairs

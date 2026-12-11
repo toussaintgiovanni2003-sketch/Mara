@@ -15,7 +15,7 @@ from .database import Conflict, HubStore, now
 from .models import BriefRequest, Community, DraftReview, Evidence, Key, Kind, Procedure, Review, StrictShape
 from .planner import assess_options, ollama_status, plan, retrieve
 from .privacy import VERSION, aliases, local_privacy_flags, minimize
-from .surveillance import SyndromeRule, quality_report, screen
+from .surveillance import SyndromeRule, calibration_pairs, quality_report, screen
 
 STATIC = Path(__file__).parent / "static"
 
@@ -27,6 +27,12 @@ class Source(StrictShape):
     watch_age_minutes: Annotated[int, Field(ge=5, le=43200)] = 180
 
 
+class MapArea(StrictShape):
+    label: Key
+    latitude: Annotated[float, Field(ge=9.99, le=11.45)]
+    longitude: Annotated[float, Field(ge=-62.05, le=-60.28)]
+
+
 class Config(StrictShape):
     jurisdiction: Key
     reviewer: Key
@@ -35,6 +41,7 @@ class Config(StrictShape):
     procedure_file: Path
     privacy_key_env: Key = "MARA_DEIDENT_KEY"
     privacy_model_enabled: bool = False
+    map_areas: dict[Key, MapArea] = Field(default_factory=dict)
     syndrome_rules: list[SyndromeRule] = Field(default_factory=list)
     model: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_.:/-]{1,96}$")] | None = None
 
@@ -114,11 +121,11 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
         authorized(authorization, token)
         if settings.kind != evidence.kind:
             raise HTTPException(403, "Source cannot submit this evidence type")
+        if settings.allowed_areas and evidence.area not in settings.allowed_areas:
+            raise HTTPException(403, "Area is not approved for this source")
         privacy = None
         digest = None
         if isinstance(evidence, Community):
-            if evidence.area not in settings.allowed_areas:
-                raise HTTPException(403, "Area is not approved for this source")
             config = runtime["config"]
             identity, digest = aliases(runtime["privacy_key"], source, evidence)
             original = evidence.text
@@ -149,6 +156,10 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
     def dashboard():
         return store.dashboard()
 
+    @app.get("/api/map", dependencies=[Depends(reviewer)])
+    def map_data():
+        return store.map_coverage(runtime["config"].map_areas)
+
     @app.get("/api/evidence/{identity}", dependencies=[Depends(reviewer)])
     def read_evidence(identity: Key):
         row = store.get_evidence(identity)
@@ -163,10 +174,12 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
         health = store.surveillance_rows(area, "health", 501)
         stamp = now()
         limited = len(health) > 500
+        issues = quality_report(weather[:150] + health[:500], stamp)
         return {
             "area": area, "as_of": stamp.isoformat(), "exercise_only": True,
             "limited_history": limited, "weather_window_limited": len(weather) > 150,
-            "issues": quality_report(weather[:150] + health[:500], stamp),
+            "issues": issues,
+            "calibration": calibration_pairs(weather, issues) if len(weather) <= 150 else [],
             "signals": (
                 [{"source": rule.source, "indicator": rule.indicator, "rule_version": rule.version,
                   "state": "insufficient_data", "reason": "history_limit_reached"} for rule in rules]
@@ -181,7 +194,7 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
     @app.get("/api/watch", dependencies=[Depends(reviewer)])
     def watch():
         max_ages = {name: entry.watch_age_minutes for name, (entry, _) in runtime["sources"].items()}
-        return store.watch(max_ages)
+        return [{**row, "kind": runtime["config"].sources[row["source"]].kind} for row in store.watch(max_ages)]
 
     @app.post("/api/evidence/{identity}/review", dependencies=[Depends(reviewer)])
     def verify(identity: Key, payload: Review):
@@ -209,6 +222,26 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
             "method": method, "evidence": evidence, "procedures": references, "suggestions": suggestions,
             "options": options, "weather_quality": quality,
         })
+
+    @app.get("/api/briefs/{identity}/warning-draft", dependencies=[Depends(reviewer)])
+    def warning_draft(identity: Key):
+        try:
+            brief = store.warning_context(identity, now())
+        except KeyError as error:
+            raise HTTPException(404, "Brief not found") from error
+        except Conflict as error:
+            raise HTTPException(409, str(error)) from error
+        hazard = brief["hazard"]
+        if hazard not in {"flood", "heat"} or not any(
+            row["kind"] == "weather" and row["hazard"] == hazard for row in brief["evidence"]
+        ):
+            raise HTTPException(409, "A climate message draft requires verified weather evidence for this hazard")
+        if any("comparable_weather_feeds_disagree" in issue["issues"] for issue in brief["weather_quality"]):
+            raise HTTPException(409, "Resolve the conflicting weather evidence before drafting a warning")
+        message = (f"DRAFT / {hazard.upper()} / {brief['area']}. "
+                   "Local conditions are being reviewed. Follow updates from the responsible agency.")
+        return {"message": message, "utf8_bytes": len(message.encode()), "status": "requires_authorization",
+                "evidence_ids": [row["id"] for row in brief["evidence"] if row["kind"] == "weather"]}
 
     @app.post("/api/briefs/{identity}/review", dependencies=[Depends(reviewer)])
     def disposition(identity: Key, payload: DraftReview):
