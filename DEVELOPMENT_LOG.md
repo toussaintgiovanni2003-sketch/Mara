@@ -147,3 +147,9 @@
 - The new coordination endpoint is admin-only. Existing source, evidence, map, quality and brief scopes remain in force. Community and admin reviewers can save a team assignment on a current community record. Assignment is audited, retry-safe and separate from verification or delivery. There is no external notification in this workflow.
 - The dashboard reflects available sources. Live agency advisories are linked to the Met Service directly. Community corroboration, symptom check-ins, and assignment acknowledgement and clearance have no live feeds or workflow in this change.
 - Verified 75 tests with two opt-in model tests skipped. Chromium checked the four dashboards, unauthorized bookmarked overview navigation and follow-up assignment at phone width using fictional data.
+
+# OpenStreetMap dashboards and private weather configuration
+
+- Replaced the static coastline with interactive OpenStreetMap tiles and vendored Leaflet 1.9.4. Preserved authorized area markers, links and attribution. The reporting list remains usable if tile requests fail.
+- Verified real tiles, zoom, area popups, blocked-tile fallback, and scoped sign-ins with Chromium. The test used certificate-verified curl to fetch the live tiles because the Cloud Chromium session did not trust its network proxy certificate. No runtime trust changes were made. The standard suite passed 75 tests with two optional tests skipped.
+- Documented external host secrets for provider keys and private device mappings. No provider keys or MAC addresses were collected or stored.

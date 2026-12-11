@@ -4,7 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Climate resilience hub</title>
+  <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/hub.css">
+  <script defer src="/static/vendor/leaflet/leaflet.js"></script>
   <script defer src="/static/hub.js"></script>
 </head>
 <body>
@@ -39,14 +41,13 @@
         <div class="overview-grid">
         <section class="panel map-panel">
           <div class="heading"><div><h2>Coverage map</h2><p class="meta">Area-level reporting coverage. Markers represent configured areas.</p></div>
-          <div><label for="map-stream">Map layer</label><select id="map-stream"><option value="weather">Climate &amp; forecasts</option><option value="health">Health reports</option><option value="community">Ground reports</option></select></div></div>
+          <div><label for="map-stream">Map layer</label><select id="map-stream"><option value="weather">Climate</option><option value="health">Health reports</option><option value="community">Community</option></select></div></div>
           <div class="map-layout">
-            <svg id="area-map" viewBox="0 0 640 550" aria-label="Map of Trinidad and Tobago">
-              <image href="/static/trinidad-tobago.svg" width="640" height="550"/>
-              <text x="450" y="116">Tobago</text><text x="155" y="390">Trinidad</text>
-              <g id="map-pins"></g>
-            </svg>
-            <div><div id="map-areas" class="area-list"></div><p class="meta map-credit">Coastline by Natural Earth</p></div>
+            <div>
+              <div id="area-map" class="osm-map" role="region" aria-label="Coverage map of Trinidad and Tobago"></div>
+              <p id="area-map-status" class="meta map-status" role="status" hidden></p>
+            </div>
+            <div><div id="map-areas" class="area-list"></div></div>
           </div>
         </section>
         <section class="panel coordinator">
@@ -96,11 +97,8 @@
           <section class="panel">
             <h3>Reporting areas</h3>
             <p class="meta">Markers show configured areas.</p>
-            <svg id="community-map" viewBox="0 0 640 550" aria-label="Community reporting map">
-              <image href="/static/trinidad-tobago.svg" width="640" height="550"/>
-              <text x="450" y="116">Tobago</text><text x="155" y="390">Trinidad</text>
-              <g id="community-pins"></g>
-            </svg>
+            <div id="community-map" class="osm-map" role="region" aria-label="Community reporting map"></div>
+            <p id="community-map-status" class="meta map-status" role="status" hidden></p>
             <div id="community-areas" class="area-list"></div>
           </section>
           <div><section class="panel"><h3>Incident queue</h3><div id="community" class="incident-queue"></div></section>
