@@ -517,3 +517,33 @@ def test_signed_whatsapp_intake_minimizes_reports_and_ignores_other_numbers(tmp_
         assert {record["decision"] for record in records} == {"pending"}
     for private in (b"5555555555", b"demo@example.invalid", b"fictional library", b"fixture-0"):
         assert private not in database.read_bytes()
+
+
+def test_coordination_and_follow_up_enforce_roles(client):
+    climate = headers("MARA_CLIMATE_REVIEWER_TOKEN")
+    health = headers("MARA_HEALTH_REVIEWER_TOKEN")
+    community = headers("MARA_COMMUNITY_REVIEWER_TOKEN")
+    report = common() | {"kind": "community", "topic": "access", "text": "Fictional road blocked"}
+    posted = client.post("/api/ingest/community-example", json=report, headers=COMMUNITY)
+    identity = posted.json()["id"]
+    path = f"/api/evidence/{identity}/follow-up"
+    owner = {"owner": "exercise-dmu"}
+    for role in (climate, health, community):
+        assert client.get("/api/coordination", headers=role).status_code == 403
+    assert client.get("/api/coordination", headers=REVIEWER).json() == {"suggestion": None}
+    for role in (climate, health):
+        assert client.post(path, headers=role, json=owner).status_code == 403
+    assert client.post(path, headers=COMMUNITY, json=owner).status_code == 401
+    result = client.post(path, headers=community, json=owner)
+    assert result.json()["followup"]["assigned_by"] == "community-reviewer"
+    assert result.json()["decision"] == "pending"
+    assert client.post(path, headers=REVIEWER, json=owner).json()["followup"] == result.json()["followup"]
+    assert client.post(path, headers=REVIEWER, json={"owner": "different-owner"}).status_code == 409
+    assert client.get("/api/evidence/" + identity, headers=climate).status_code == 404
+    review = client.post(f"/api/evidence/{identity}/review", headers=community,
+                         json={"decision": "verified", "note": "Fictional field check"})
+    assert review.status_code == 200
+    result = client.post("/api/briefs", headers=REVIEWER, json={"area": "example-district", "hazard": "flood"})
+    assert result.status_code == 201
+    overview = client.get("/api/coordination", headers=REVIEWER).json()
+    assert overview["suggestion"]["evidence_ids"] == [identity]

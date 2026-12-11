@@ -57,7 +57,7 @@ class HubStore:
             """)
             db.execute("BEGIN IMMEDIATE")
             for table, columns in {
-                "evidence": {"privacy": "TEXT", "input_digest": "TEXT"},
+                "evidence": {"privacy": "TEXT", "input_digest": "TEXT", "followup": "TEXT"},
                 "briefs": {"privacy_version": "TEXT", "stream": "TEXT"},
             }.items():
                 existing = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
@@ -131,6 +131,29 @@ class HubStore:
                 VALUES (?, ?, ?, ?, ?, ?)
             """, (kind, target, decision, note, reviewer, stamp))
             return self._decode(db.execute(f"SELECT * FROM {table} WHERE id = ?", (target,)).fetchone())
+
+    def assign_followup(self, identity, owner, reviewer):
+        stamp = now().isoformat()
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("""
+                SELECT * FROM evidence WHERE id = ? AND kind = 'community' AND privacy IS NOT NULL
+            """, (identity,)).fetchone()
+            if row is None:
+                raise KeyError(identity)
+            if row["followup"]:
+                if json.loads(row["followup"])["owner"] == owner:
+                    return self._decode(row)
+                raise Conflict("This report already has an assigned follow-up")
+            if row["decision"] not in {"pending", "verified"} or row["expires_at"] <= stamp:
+                raise Conflict("Follow-up requires a current pending or verified report")
+            record = {"owner": owner, "assigned_by": reviewer, "assigned_at": stamp}
+            db.execute("UPDATE evidence SET followup = ? WHERE id = ?", (packed(record), identity))
+            db.execute("""
+                INSERT INTO reviews(target_kind, target_id, decision, note, reviewer, created_at)
+                VALUES ('evidence', ?, 'followup_assigned', ?, ?, ?)
+            """, (identity, owner, reviewer, stamp))
+            return self._decode(db.execute("SELECT * FROM evidence WHERE id = ?", (identity,)).fetchone())
 
     def verified(self, area, hazard, when: datetime, stream=None):
         with self.connect() as db:
@@ -226,6 +249,13 @@ class HubStore:
                 raise Conflict("A brief procedure has expired. Create a fresh brief.")
             return snapshot
 
+    def pending_coordination_briefs(self):
+        with self.connect() as db:
+            return [self._decode(row) for row in db.execute("""
+                SELECT * FROM briefs WHERE privacy_version = ? AND stream IS NULL AND decision = 'pending'
+                ORDER BY created_at DESC, id DESC LIMIT 25
+            """, (VERSION,))]
+
     def dashboard(self, stream=None):
         visible = "(kind <> 'community' OR privacy IS NOT NULL) AND (? IS NULL OR kind = ?)"
         brief_scope = "privacy_version = ? AND (? IS NULL OR stream = ?)"
@@ -268,6 +298,8 @@ class HubStore:
         record = dict(row)
         record["payload"] = json.loads(record["payload"])
         record.pop("input_digest", None)
+        if record.get("followup"):
+            record["followup"] = json.loads(record["followup"])
         if record.get("privacy"):
             record["privacy"] = json.loads(record["privacy"])
         return record

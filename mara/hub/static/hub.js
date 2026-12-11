@@ -3,6 +3,7 @@ let token = "";
 let busy = false;
 let records = {evidence: [], community: []};
 let accountStream = null;
+let selectedIncident = null;
 let latestHealth = [];
 let mapAreas = [];
 const streamLabels = {weather: "Weather", health: "Aggregate health", community: "Community"};
@@ -130,6 +131,27 @@ function evidenceCard(item, interactive = true) {
   } else if (interactive && item.decision === "verified") {
     article.append(reviewForm("/api/evidence/" + item.id + "/review", item.id, "withdrawn", "Withdraw evidence", false));
   }
+  if (interactive && item.kind === "community") {
+    if (item.followup) {
+      article.append(node("p", "Follow-up assigned to " + item.followup.owner +
+        " · " + formatTime(item.followup.assigned_at), "assignment"));
+    } else if (["pending", "verified"].includes(item.decision) && Date.parse(item.expires_at) > Date.now()) {
+      const form = node("form", "");
+      const label = node("label", "Responsible team");
+      const owner = node("input", "");
+      label.append(owner);
+      owner.required = true;
+      owner.maxLength = 96;
+      owner.placeholder = "e.g. municipal-dmu";
+      const button = node("button", "Assign follow-up");
+      form.append(label, button);
+      form.addEventListener("submit", event => {
+        event.preventDefault();
+        void run(() => request("/api/evidence/" + item.id + "/follow-up", {owner: owner.value}), button);
+      });
+      article.append(form);
+    }
+  }
   return article;
 }
 
@@ -141,6 +163,27 @@ function renderEvidence(section) {
     (!query || [item.area, item.source, item.id, labelFor(item.payload.topic || "")].some(
       value => value.toLowerCase().includes(query))));
   byId(section + "-count").textContent = "Showing " + rows.length + " of " + recent.length + " recent records";
+  if (section === "community") {
+    if (!rows.some(row => row.id === selectedIncident)) selectedIncident = rows[0]?.id;
+    const active = rows.find(row => row.id === selectedIncident);
+    byId("community-detail").replaceChildren(...(active ? [evidenceCard(active)] : []));
+    byId(section).replaceChildren(...(rows.length ? rows.map(item => {
+      const select = node("button", "", "incident-row");
+      select.type = "button";
+      select.setAttribute("aria-pressed", item.id === selectedIncident);
+      const name = node("span", "");
+      name.append(node("strong", labelFor(item.payload.topic)), node("small", item.area + " · " +
+        formatTime(item.inserted_at)));
+      select.append(name, badge(item.decision === "pending" ? "reported" : item.decision));
+      select.addEventListener("click", () => {
+        selectedIncident = item.id;
+        renderEvidence("community");
+        byId("community").querySelector('[aria-pressed="true"]').focus();
+      });
+      return select;
+    }) : [node("p", "No matching community reports.", "empty")]));
+    return;
+  }
   byId(section).replaceChildren(...(rows.length ? rows.map(item => evidenceCard(item))
     : [node("p", "No matching records.", "empty")]));
 }
@@ -149,12 +192,13 @@ function renderHealth() {
   const area = byId("health-area").value;
   const state = byId("health-state").value;
   const records = latestHealth.filter(item => (!area || item.area === area) && (!state || item.decision === state));
+  renderHealthSummary(latestHealth.filter(item => !area || item.area === area));
   byId("health-evidence").replaceChildren(...(records.length ? records.map(item => evidenceCard(item))
     : [node("p", "No recent health reports match these filters.", "empty")]));
 }
 
-function renderMap() {
-  const kind = byId("map-stream").value;
+function renderMap(community = false) {
+  const kind = community ? "community" : byId("map-stream").value;
   const svg = "http://www.w3.org/2000/svg";
   const pins = [];
   const cards = mapAreas.map(area => {
@@ -194,11 +238,11 @@ function renderMap() {
     card.append(link);
     return card;
   });
-  byId("map-pins").replaceChildren(...pins);
-  byId("map-areas").replaceChildren(...(cards.length ? cards : [node("p", "No areas configured or reported.", "empty")]));
+  byId(community ? "community-pins" : "map-pins").replaceChildren(...pins);
+  byId(community ? "community-areas" : "map-areas").replaceChildren(...(cards.length ? cards : [node("p", "No areas configured or reported.", "empty")]));
 }
 
-byId("map-stream").addEventListener("change", renderMap);
+byId("map-stream").addEventListener("change", () => renderMap());
 byId("health-area").addEventListener("change", renderHealth);
 byId("health-state").addEventListener("change", renderHealth);
 
@@ -292,11 +336,133 @@ function briefCard(item) {
   return article;
 }
 
+function bars(rows, keys, unit) {
+  const chart = node("div", "", "bar-chart");
+  const scale = Math.max(1, ...rows.flatMap(row => keys.map(([key]) => Math.abs(row[key]))));
+  for (const row of rows) {
+    const group = node("div", "", "bar-group");
+    group.append(node("strong", row.label));
+    for (const [key, label] of keys) {
+      const line = node("div", "", "bar-line");
+      const meter = node("meter", "");
+      meter.max = scale;
+      meter.value = Math.abs(row[key]);
+      const caption = label + " " + row[key] + " " + unit;
+      meter.setAttribute("aria-label", caption);
+      line.append(meter, node("span", caption));
+      group.append(line);
+    }
+    chart.append(group);
+  }
+  return chart;
+}
+
+function renderHealthSummary(rows) {
+  const latest = rows.find(row => !["rejected", "withdrawn"].includes(row.decision));
+  const table = byId("health-metrics");
+  const chart = byId("health-chart");
+  const coverage = byId("health-coverage");
+  table.replaceChildren();
+  chart.replaceChildren();
+  coverage.replaceChildren(node("h3", "Reporting coverage"));
+  if (!latest) {
+    chart.append(node("p", "No clinic reports for this selection.", "empty"));
+    coverage.append(node("p", "Coverage unavailable.", "meta"));
+    return;
+  }
+  const data = latest.payload;
+  const metric = (label, value) => {
+    const card = node("div", "", "metric");
+    card.append(node("h3", label), node("strong", value));
+    return card;
+  };
+  table.append(metric("Reporting clinics", data.reporting_sites == null ? "Unknown" :
+    data.reporting_sites + " of " + data.expected_sites), metric("Reported symptom encounters",
+    data.count == null ? labelFor(data.state) : data.count), metric("Reporting week", data.reporting_period));
+  coverage.append(node("p", latest.area + " · " + latest.source + " · " + labelFor(latest.decision), "meta"));
+  if (data.reporting_sites == null) {
+    coverage.append(node("p", "This summary did not include clinic coverage."));
+  } else {
+    const missing = data.expected_sites - data.reporting_sites;
+    coverage.append(node("p", missing ? "Coverage incomplete · " + missing + " clinic reports outstanding" : "All expected clinics reported."));
+  }
+  const periods = new Map();
+  for (const row of rows) {
+    const value = row.payload;
+    if (row.area !== latest.area || row.source !== latest.source || row.decision !== "verified" ||
+        !data.cohort_version || value.case_definition !== data.case_definition ||
+        value.indicator !== data.indicator || value.cohort_version !== data.cohort_version) continue;
+    const items = periods.get(value.reporting_period) || [];
+    items.push(value);
+    periods.set(value.reporting_period, items);
+  }
+  const series = [...periods].sort(([a], [b]) => a.localeCompare(b)).slice(-6)
+    .filter(([, values]) => values.length === 1 && values[0].count != null)
+    .map(([label, [value]]) => ({label, count: value.count}));
+  chart.append(node("p", latest.area + " · " + labelFor(data.indicator) + " · " + latest.source, "meta"));
+  chart.append(series.length ? bars(series, [["count", "Clinic encounters"]], "") :
+    node("p", "No comparable verified aggregates yet.", "empty"));
+}
+
+async function renderClimate(rows) {
+  const latest = rows.find(row => !["rejected", "withdrawn"].includes(row.decision));
+  const card = byId("climate-current");
+  card.replaceChildren(node("h3", "Latest weather record"));
+  byId("climate-chart").replaceChildren();
+  byId("climate-comparison").replaceChildren();
+  if (!latest) {
+    card.append(node("p", "No weather records available.", "empty"));
+    return;
+  }
+  card.append(node("p", summarize(latest.payload)), node("p", latest.area + " · " + latest.source +
+    " · " + labelFor(latest.decision), "meta"));
+  try {
+    const quality = await request("/api/surveillance/" + encodeURIComponent(latest.area));
+    const comparisons = quality.calibration.filter(pair => pair.metric === "rainfall_mm");
+    const interval = comparisons[0]?.accumulation_minutes;
+    const paired = comparisons.filter(pair => pair.accumulation_minutes === interval).slice(0, 5).reverse();
+    byId("climate-chart").append(paired.length ? bars(
+      paired.map(pair => ({...pair, label: formatTime(pair.valid_at)})),
+      [["forecast", "Forecast"], ["observation", "Observed"]], "mm / " + interval + " min") :
+      node("p", "No verified rainfall pairs at matching times and intervals.", "empty"));
+    const details = byId("climate-comparison");
+    details.append(node("h3", "Comparison review"));
+    for (const pair of paired) {
+      details.append(node("p", formatTime(pair.valid_at) + " · Difference " + pair.forecast_minus_observation + " mm"),
+        evidenceLinks(pair.evidence_ids));
+    }
+    if (!paired.length) details.append(node("p", "Check the data-quality page for findings.", "meta"));
+  } catch {
+    byId("climate-chart").append(node("p", "Comparison unavailable.", "empty"));
+  }
+}
+
+async function renderCoordination() {
+  const panel = byId("coordination-action");
+  panel.replaceChildren();
+  try {
+    const {suggestion, area} = await request("/api/coordination");
+    if (!suggestion) {
+      panel.append(node("p", "No cross-stream action awaiting review.", "meta"));
+      const link = node("a", "Build a preparedness brief");
+      link.href = "#brief-view";
+      panel.append(link);
+      return;
+    }
+    panel.append(node("h3", labelFor(suggestion.action)), badge("pending"),
+      node("p", area + " · " + (suggestion.origin === "local-model" ? "AI draft" : "Rule suggestion"), "meta"),
+      node("p", suggestion.rationale), evidenceLinks(suggestion.evidence_ids));
+  } catch {
+    panel.append(node("p", "Coordination suggestion unavailable.", "meta"));
+  }
+}
+
 async function refresh() {
   const [data, areas] = await Promise.all([request("/api/dashboard"), request("/api/map")]);
   mapAreas = areas;
   accountStream = data.account.stream;
   byId("account-name").textContent = data.account.name + " · " + (streamLabels[accountStream] || "Admin");
+  byId("overview-nav").hidden = Boolean(accountStream);
   byId("whatsapp-hint").hidden = !data.whatsapp_configured;
   const climate = !accountStream || accountStream === "weather";
   byId("plans-nav").textContent = climate ? "Climate plans & warnings" : streamLabels[accountStream] + " plans";
@@ -328,6 +494,9 @@ async function refresh() {
   healthArea.value = areas.some(area => area.id === selected) ? selected : "";
   renderHealth();
   renderMap();
+  if (!accountStream || accountStream === "community") renderMap(true);
+  if (!accountStream || accountStream === "weather") await renderClimate(records.evidence);
+  if (!accountStream) await renderCoordination();
   byId("known-areas").replaceChildren(...[...new Set(data.evidence.map(item => item.area))].sort().map(area => {
     const option = node("option", "");
     option.value = area;
@@ -362,7 +531,7 @@ byId("access").addEventListener("submit", event => {
 function renderView() {
   const views = [...document.querySelectorAll("[data-view]")];
   const available = [...document.querySelectorAll(".nav a:not([hidden])")];
-  const active = views.find(view => available.some(link => link.hash === location.hash && link.hash === "#" + view.id)) || views[0];
+  const active = views.find(view => available.some(link => link.hash === location.hash && link.hash === "#" + view.id)) || views.find(view => "#" + view.id === available[0]?.hash) || views[0];
   for (const view of views) view.hidden = view !== active;
   for (const link of document.querySelectorAll(".nav a")) {
     if (link.hash === "#" + active.id) link.setAttribute("aria-current", "page");

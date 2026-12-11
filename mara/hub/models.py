@@ -148,3 +148,7 @@ class Suggestion(StrictShape):
 
 class ModelOutput(StrictShape):
     suggestions: Annotated[list[Suggestion], Field(max_length=6)]
+
+
+class FollowUp(StrictShape):
+    owner: Key

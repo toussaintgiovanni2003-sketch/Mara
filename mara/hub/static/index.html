@@ -9,7 +9,7 @@
 </head>
 <body>
   <header class="masthead"><div class="shell masthead-content">
-    <a class="brand" href="#overview"><span class="brand-mark" aria-hidden="true">M</span> Climate resilience hub</a>
+    <a class="brand" href="#overview"><span class="brand-mark">MaRa</span> Climate resilience</a>
     <span>Trinidad &amp; Tobago</span>
   </div></header>
   <main class="shell">
@@ -26,16 +26,17 @@
     <p id="notice" role="status"></p>
     <div id="workspace" hidden>
       <nav aria-label="Workspace sections" class="nav">
-        <a href="#overview" aria-current="page">Overview</a>
-        <a href="#evidence-view" data-stream="weather">Climate &amp; local weather</a>
-        <a href="#health-view" data-stream="health">Health reports</a>
-        <a href="#community-view" data-stream="community">Community reports</a>
+        <a id="overview-nav" href="#overview" aria-current="page">Overview</a>
+        <a href="#evidence-view" data-stream="weather">Climate</a>
+        <a href="#health-view" data-stream="health">Health</a>
+        <a href="#community-view" data-stream="community">Community</a>
         <a id="quality-nav" href="#surveillance-view">Data quality</a>
         <a id="plans-nav" href="#brief-view">Climate plans &amp; warnings</a>
       </nav>
       <section id="overview" data-view>
-        <div class="heading"><h2>Situational overview</h2></div>
+        <div class="heading"><h2>Coordination overview</h2></div>
         <div id="counts" class="metrics"></div>
+        <div class="overview-grid">
         <section class="panel map-panel">
           <div class="heading"><div><h2>Coverage map</h2><p class="meta">Area-level reporting coverage. Markers represent configured areas.</p></div>
           <div><label for="map-stream">Map layer</label><select id="map-stream"><option value="weather">Climate &amp; forecasts</option><option value="health">Health reports</option><option value="community">Ground reports</option></select></div></div>
@@ -48,6 +49,19 @@
             <div><div id="map-areas" class="area-list"></div><p class="meta map-credit">Coastline by Natural Earth</p></div>
           </div>
         </section>
+        <section class="panel coordinator">
+          <h3>AI coordinator</h3>
+          <div class="streams">
+            <a href="#evidence-view">Climate</a><a href="#community-view">Community</a><a href="#health-view">Health</a>
+          </div>
+          <div class="brain" aria-hidden="true">
+            <svg viewBox="0 0 40 36" width="40" height="36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M20 31V6c-3-5-10-4-11 1-5 0-7 5-5 8-4 3-3 9 1 10 0 5 6 7 9 4 1 5 6 5 6 2Zm0 0V6c3-5 10-4 11 1 5 0 7 5 5 8 4 3 3 9-1 10 0 5-6 7-9 4-1 5-6 5-6 2ZM9 7c-1 4 1 6 4 6m-9 2c4-1 7 1 7 5m3 9c2-3 1-6-2-7M31 7c1 4-1 6-4 6m9 2c-4-1-7 1-7 5m-3 9c-2-3-1-6 2-7"/>
+            </svg>
+          </div>
+          <div id="coordination-action" class="coordination-action"></div>
+        </section>
+        </div>
         <section class="panel">
           <h2>Source watch</h2>
           <p class="meta">Last received records by registered source. A missing record leaves conditions unknown.</p>
@@ -56,7 +70,13 @@
         <details class="panel history"><summary>Recent review history</summary><div id="reviews"></div></details>
       </section>
       <section id="evidence-view" data-view hidden>
-        <div class="heading"><h2>Forecasts and local observations</h2><p class="meta" id="evidence-count" role="status"></p></div>
+        <div class="heading"><h2>Climate &amp; warnings</h2><p class="meta" id="evidence-count" role="status"></p></div>
+        <section class="panel stream-summary">
+          <div id="climate-current"></div>
+          <div class="chart-layout"><div><h3>Forecast and observation</h3><div id="climate-chart"></div></div>
+          <div id="climate-comparison"></div></div>
+          <div class="row dashboard-links"><a href="#surveillance-view">Check forecast quality</a><a href="#brief-view">Review warning drafts</a><a href="https://www.metoffice.gov.tt/" rel="noopener noreferrer">Official Met Service alerts</a></div>
+        </section>
         <form id="evidence-filter" class="panel form-row" role="search" aria-label="Filter evidence">
           <div><label for="evidence-state">Review state</label><select id="evidence-state"><option value="">Any state</option><option value="pending">Pending review</option><option value="verified">Verified</option><option value="rejected">Rejected</option><option value="withdrawn">Withdrawn</option></select></div>
           <div class="grow"><label for="evidence-search">Search by area, source, or record ID</label><input id="evidence-search" type="search"></div>
@@ -72,13 +92,32 @@
           <div class="grow"><label for="community-search">Search by area, source, or report type</label><input id="community-search" type="search"></div>
           <button class="secondary" type="reset">Clear filters</button>
         </form>
-        <div id="community" class="card-grid"></div>
+        <div class="incident-layout">
+          <section class="panel">
+            <h3>Reporting areas</h3>
+            <p class="meta">Markers show configured areas.</p>
+            <svg id="community-map" viewBox="0 0 640 550" aria-label="Community reporting map">
+              <image href="/static/trinidad-tobago.svg" width="640" height="550"/>
+              <text x="450" y="116">Tobago</text><text x="155" y="390">Trinidad</text>
+              <g id="community-pins"></g>
+            </svg>
+            <div id="community-areas" class="area-list"></div>
+          </section>
+          <div><section class="panel"><h3>Incident queue</h3><div id="community" class="incident-queue"></div></section>
+          <div id="community-detail"></div></div>
+        </div>
       </section>
       <section id="health-view" data-view hidden>
-        <div class="heading"><div><h2>Health reports</h2><p class="meta">Review area-level symptom reports from approved health sources, including OpenEMR aggregate exports.</p></div></div>
+        <div class="heading"><div><h2>Health surveillance</h2><p class="meta">Review area-level symptom reports from approved health sources, including OpenEMR aggregate exports.</p></div></div>
         <section class="panel health-sources"><h3>Health intake</h3><div id="health-watch"></div><p class="meta">OpenEMR sends a summary FHIR MeasureReport through the health connector. Suppressed counts are hidden at the source.</p></section>
         <div class="form-row panel health-sources"><div><label for="health-area">Area</label><select id="health-area"><option value="">All areas</option></select></div>
         <div><label for="health-state">Review state</label><select id="health-state"><option value="">Any state</option><option value="pending">Pending review</option><option value="verified">Verified</option><option value="rejected">Rejected</option><option value="withdrawn">Withdrawn</option></select></div></div>
+        <div id="health-metrics" class="metrics"></div>
+        <div class="chart-layout stream-summary">
+          <section class="panel"><h3>Weekly clinic encounters</h3><div id="health-chart"></div>
+          <p class="meta">Community symptom check-ins will appear here when an approved feed is connected.</p></section>
+          <section class="panel" id="health-coverage"></section>
+        </div>
         <div id="health-evidence" class="card-grid"></div>
       </section>
       <section id="surveillance-view" data-view hidden>
