@@ -131,3 +131,9 @@
 - Added named climate, health and community reviewer accounts and retained the existing reviewer credential as admin. Access scopes are enforced for evidence, reviews, source status, map, data quality and planning. Cross-stream and legacy plans remain admin-visible. Weather warnings are available to climate and admin accounts.
 - Separated community reports from local weather and added controlled drainage, road blockage and flooding topics. Added an optional Meta Cloud API text webhook with challenge and signature verification, a reporting-number and coarse-area allowlist, and replay-safe storage. Incoming messages supply an area code and an observation. Sender details and message bodies are excluded from storage, and incoming reports require human review.
 - The default suite passed 72 tests and skipped two opt-in Ollama tests. Chromium verified the four sign-ins, visible review sections and sign-out at phone width. The tests used fictional webhook payloads. Activation still needs an authorized Meta number, app credentials and registered HTTPS callback.
+
+# Local vision model for community hazards
+
+- Added an optional single-image CLI and reusable local inference function. It decodes bounded still images, strips source metadata before inference, and validates a closed set of advisory hazard topics. It records no reports and writes no image files. Location and observation time remain separate inputs for a future resident confirmation flow.
+- Ollama's generic Qwen3-VL 2B tag selected the thinking variant and used the entire short output budget without returning valid content. Switched to the explicit Qwen3-VL 2B Instruct tag and capped the input at 448 pixels on its longest edge for CPU testing.
+- The standard suite passed 74 tests with two opt-in tests skipped. The new tests verify metadata removal, output schema enforcement and rejection of invalid inputs.
