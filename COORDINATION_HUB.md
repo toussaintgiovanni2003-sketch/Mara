@@ -6,7 +6,7 @@ The hub is a private climate resilience workspace for hazard monitoring, prepare
 | --- | --- | --- |
 | CHIP weather | Open-Meteo hourly temperature and precipitation connector; normalized JSON push or HTTPS pull for other providers | Open-Meteo records are model data, not official Trinidad and Tobago warnings. Meteorological service adapters need an authorized feed and a mapping to the normalized schema. |
 | CHIP health | Authenticated normalized JSON push or HTTPS pull; source-side FHIR summary MeasureReport and openEHR aggregate connectors | No patient records. An upstream custodian owns aggregation, reporting periods, case definitions and suppression. The prototype rejects counts below 11, which is an input check rather than a disclosure-control policy. No live OpenEMR or DHIS2 connection is configured. |
-| CHIA community reporting | Same scoped API for registered apps or reviewed provider gateways | The platform gateway must verify any WhatsApp webhook, remove identifiers and map permitted observations before submitting. There is no native WhatsApp integration or raw voice intake. |
+| CHIA community reporting | Same scoped API for registered apps or reviewed provider gateways | The optional WhatsApp Cloud API webhook verifies signed text events and maps selected observations to approved area codes. Voice, media and personal health reporting are outside this interface. |
 | MaRa receiver | Optional USB Meshtastic receiver using existing signed bench frames and authorized peer fingerprints | A radio replay uses the original ID. It cannot establish observation time from a frame that lacks it. USB testing and frequency/channel approval remain pending. No automatic ham gateway or outbound send. |
 
 ## Start a private hub
@@ -17,6 +17,9 @@ From the repository root with dependencies installed, generate distinct reviewer
 export MARA_HUB_CONFIG=examples/coordination/config.json
 export MARA_DEIDENT_KEY="$(openssl rand -hex 32)"
 export MARA_REVIEWER_TOKEN="$(openssl rand -hex 32)"
+export MARA_CLIMATE_REVIEWER_TOKEN="$(openssl rand -hex 32)"
+export MARA_HEALTH_REVIEWER_TOKEN="$(openssl rand -hex 32)"
+export MARA_COMMUNITY_REVIEWER_TOKEN="$(openssl rand -hex 32)"
 export MARA_WEATHER_TOKEN="$(openssl rand -hex 32)"
 export MARA_HEALTH_TOKEN="$(openssl rand -hex 32)"
 export MARA_COMMUNITY_TOKEN="$(openssl rand -hex 32)"
@@ -24,14 +27,14 @@ export MARA_MESH_TOKEN="$(openssl rand -hex 32)"
 python -m uvicorn mara.hub.api:app --host 127.0.0.1 --port 3000
 ```
 
-Open the dashboard at the hub origin from the same computer. See [privacy, watch tasks and deployment budget](WATCH_AGENTS.md). Supply the reviewer token in the dashboard. The client keeps it in memory. Use separate source tokens in adapters. The example configuration identifies one reviewer account. For a real deployment, add individual identity, role and area assignments, TLS, rate and body limits, monitoring, retention and access review. Keep this version on a private host and use only fictional or authorized non-sensitive inputs.
+Open the dashboard at the hub origin from the same computer. See [privacy, watch tasks and deployment budget](WATCH_AGENTS.md). Supply the reviewer token in the dashboard. The client keeps it in memory. Use separate source tokens in adapters. The example configuration has one admin and three stream accounts. Add named reviewers under `reviewers` with a distinct token per account. Each reviewer sees and verifies records and prepares plans in their stream. The admin can review all streams, including legacy plans. Climate and admin accounts can prepare warning drafts. Source credentials are separate. For a real deployment, add organization identity integration, area assignments, TLS, rate limits, monitoring, retention and access review. Keep this version on a private host and use only fictional or authorized non-sensitive inputs.
 
 See `/docs` for the normalized evidence schema. One token is bound to one configured source and evidence kind. Sources never set their own verification status. Use a stable upstream ID. Replays with identical content return the same stored ID. A different payload with the same source and ID returns HTTP 409, so the adapter should provide a separately identified correction and a reviewer should account for both records.
 
 ## Review workspace
 
 - **Overview** shows source freshness and a Trinidad and Tobago map with switchable climate, ground and health layers. Configure area labels and representative coordinates under `map_areas`. The count beside a marker is the number of retained records. No reported conditions are inferred from the lack of a marker or record. The map uses a local coastline asset and does not access a tile service.
-- **Climate & ground** shows weather forecasts, instrument observations, and reports from approved apps or the MaRa receiver. **Health reports** is an independent inbox for aggregate symptom reports and associated source status.
+- **Climate & local weather** shows forecasts and instrument observations. **Community reports** shows observations from approved apps, WhatsApp and the MaRa receiver. **Health reports** is an independent inbox for aggregate symptom reports and associated source status.
 - **Data quality** checks reporting coverage, comparable feeds, exercise symptom thresholds and verified forecast-to-observation pairs. Pairs must have the same area, metric, validity time and rainfall interval. The display reports the difference without automatically adjusting the source forecast.
 - **Plans & warnings** shows cited planning tasks and allows preparation of a short draft from an approved climate brief. Evidence is checked again for validity and withdrawal. The displayed length is UTF-8 text size before any radio framing; actual fit, transmission and receipt are separate validation tasks.
 
@@ -57,6 +60,23 @@ python -m mara.hub.connectors --hub http://127.0.0.1:3000 \
 ```
 
 For a receiver beside the radio, install `requirements-bench.txt` and use `python -m mara.hub.receiver --help`. Supply the verified peer fingerprint, dedicated secondary channel, local and remote radio configuration, and a separate receiver database. Use the setup guidance in [RADIO_BENCH.md](RADIO_BENCH.md). The receiver verifies the signed bench check-in, then minimizes its name and prose before local storage and forwarding. A separate forwarding loop retries stored unexpired check-ins if the hub is temporarily unavailable. On restart it replays any unexpired records and relies on hub deduplication. An application acknowledgement and dissemination adapter are later work. Configure only approved frequencies, equipment and channels after local verification.
+
+## Enable WhatsApp community intake
+
+Configure a Meta WhatsApp Cloud API app and a reporting number. In a local copy of the hub configuration, add a dedicated community source with its own `token_env` and approved coarse `allowed_areas`. Add the following top-level block, substituting that source name and the Meta **phone number ID** from the dashboard.
+
+```json
+"whatsapp": {
+  "source": "whatsapp-community",
+  "phone_number_id": "123456",
+  "app_secret_env": "MARA_META_APP_SECRET",
+  "verify_token_env": "MARA_META_VERIFY_TOKEN"
+}
+```
+
+Set the app secret, a generated verification token and the source token through the host's secret configuration. Route only `/api/webhooks/whatsapp` over public HTTPS to the hub and keep the review workspace private. Omit query strings and bodies from webhook logs, including reverse-proxy access logs, because Meta sends the verification token in the handshake query. The Uvicorn webhook listener can use `--no-access-log`. In the Meta dashboard, register that callback URL, enter the matching verification token, subscribe to `messages`, and send a fictional report with the test number.
+
+Use text such as `example-district | clogged drain` or `example-district | street blocked`. The webhook accepts one supported observation per message in an approved area code. It retains the controlled topic, coarse area, rounded time and a deduplication alias. A new record starts pending review. An HTTP acknowledgement refers to webhook handling only. Sender numbers, raw bodies and media are excluded from persistence, and the prototype sends no WhatsApp reply. Real activation requires the Meta-side number and callback registration. [Meta WhatsApp Cloud API documentation](https://developers.facebook.com/docs/whatsapp/cloud-api/)
 
 ## Agent and human review
 

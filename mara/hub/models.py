@@ -86,7 +86,7 @@ class Community(EvidenceBase):
     kind: Literal["community"]
     observed_at: AwareDatetime | None
     reported_status: Status | None = None
-    topic: Literal["access", "power", "communications", "shelter", "supplies", "other"]
+    topic: Literal["access", "power", "communications", "shelter", "supplies", "drainage", "road_blockage", "flooding", "other"]
     text: Text
 
 

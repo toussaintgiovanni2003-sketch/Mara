@@ -125,3 +125,9 @@
 - Added compact text preparation after planning approval with a second check for expired or withdrawn evidence and conflicting weather in the brief. The draft requires separate agency authorization and manual handoff. No live OpenEMR installation, actual agency authority, or outbound mesh warning delivery was verified.
 - All 70 default tests passed with two opt-in Ollama tests skipped. Headless Chromium verified all five views, the health layer, review signals, calibration, and draft generation and checked 320 px and 390 px layouts with fictional inputs.
 - Next validate local thresholds and source procedures, evaluate Qwen's evidence-linked gap explanations against the rules baseline, and test outbound warnings with a separately authorized gateway.
+
+# Reviewer accounts and WhatsApp community intake
+
+- Added named climate, health and community reviewer accounts and retained the existing reviewer credential as admin. Access scopes are enforced for evidence, reviews, source status, map, data quality and planning. Cross-stream and legacy plans remain admin-visible. Weather warnings are available to climate and admin accounts.
+- Separated community reports from local weather and added controlled drainage, road blockage and flooding topics. Added an optional Meta Cloud API text webhook with challenge and signature verification, a reporting-number and coarse-area allowlist, and replay-safe storage. Incoming messages supply an area code and an observation. Sender details and message bodies are excluded from storage, and incoming reports require human review.
+- The default suite passed 72 tests and skipped two opt-in Ollama tests. Chromium verified the four sign-ins, visible review sections and sign-out at phone width. The tests used fictional webhook payloads. Activation still needs an authorized Meta number, app credentials and registered HTTPS callback.

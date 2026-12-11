@@ -5,17 +5,20 @@ from pathlib import Path
 from typing import Annotated
 from urllib.error import URLError
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field, TypeAdapter
+from starlette.concurrency import run_in_threadpool
 
 from .database import Conflict, HubStore, now
 from .models import BriefRequest, Community, DraftReview, Evidence, Key, Kind, Procedure, Review, StrictShape
 from .planner import assess_options, ollama_status, plan, retrieve
 from .privacy import VERSION, aliases, local_privacy_flags, minimize
 from .surveillance import SyndromeRule, calibration_pairs, quality_report, screen
+
+from .whatsapp import MAX_EVENT_BYTES, WhatsAppConfig, reports
 
 STATIC = Path(__file__).parent / "static"
 
@@ -25,6 +28,11 @@ class Source(StrictShape):
     token_env: Key
     allowed_areas: list[Key] = Field(default_factory=list)
     watch_age_minutes: Annotated[int, Field(ge=5, le=43200)] = 180
+
+
+class ReviewerAccount(StrictShape):
+    stream: Kind
+    token_env: Key
 
 
 class MapArea(StrictShape):
@@ -37,12 +45,14 @@ class Config(StrictShape):
     jurisdiction: Key
     reviewer: Key
     reviewer_token_env: Key
+    reviewers: dict[Key, ReviewerAccount] = Field(default_factory=dict)
     sources: dict[Key, Source]
     procedure_file: Path
     privacy_key_env: Key = "MARA_DEIDENT_KEY"
     privacy_model_enabled: bool = False
     map_areas: dict[Key, MapArea] = Field(default_factory=dict)
     syndrome_rules: list[SyndromeRule] = Field(default_factory=list)
+    whatsapp: WhatsAppConfig | None = None
     model: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_.:/-]{1,96}$")] | None = None
 
 
@@ -56,18 +66,31 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
         reviewer_secret = os.environ[selected.reviewer_token_env]
         sources = {name: (entry, os.environ[entry.token_env]) for name, entry in selected.sources.items()}
         privacy_key = os.environ[selected.privacy_key_env]
-        secrets = [reviewer_secret, privacy_key, *(secret for _, secret in sources.values())]
+        accounts = [(selected.reviewer, None, reviewer_secret)]
+        if selected.reviewer in selected.reviewers:
+            raise ValueError("Reviewer account names must be distinct")
+        accounts.extend((name, item.stream, os.environ[item.token_env]) for name, item in selected.reviewers.items())
+        secrets = [privacy_key, *(secret for _, _, secret in accounts), *(secret for _, secret in sources.values())]
         if any(entry.kind == "community" and not entry.allowed_areas for entry, _ in sources.values()):
             raise ValueError("Community sources need an approved coarse area allowlist")
         if selected.privacy_model_enabled and not selected.model:
             raise ValueError("Privacy model opt-in requires a local model")
+        if selected.whatsapp:
+            whatsapp = selected.whatsapp
+            linked = selected.sources.get(whatsapp.source)
+            if linked is None or linked.kind != "community":
+                raise ValueError("WhatsApp must name a registered community source")
+            webhook_secret = os.environ[whatsapp.app_secret_env]
+            verify_token = os.environ[whatsapp.verify_token_env]
+            runtime.update(webhook_secret=webhook_secret, verify_token=verify_token)
+            secrets.extend((webhook_secret, verify_token))
         if any(len(value) < 32 or not value.isascii() for value in secrets) or len(set(secrets)) != len(secrets):
             raise ValueError("Use distinct ASCII tokens of at least 32 characters for each reviewer and source")
         procedures = TypeAdapter(list[Procedure]).validate_json(selected.procedure_file.read_bytes())
         ids = [item.id for item in procedures]
         if len(set(ids)) != len(ids):
             raise ValueError("Procedure IDs must be unique within a loaded policy pack")
-        runtime.update(config=selected, reviewer_secret=reviewer_secret, sources=sources, procedures=procedures,
+        runtime.update(config=selected, accounts=accounts, sources=sources, procedures=procedures,
                        privacy_key=privacy_key)
         for rule in selected.syndrome_rules:
             entry = selected.sources.get(rule.source)
@@ -101,7 +124,14 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
             raise HTTPException(401, "Invalid credentials", headers={"WWW-Authenticate": "Bearer"})
 
     def reviewer(authorization: Annotated[str | None, Header()] = None):
-        authorized(authorization, runtime["reviewer_secret"])
+        received = authorization[7:].encode() if authorization and authorization.startswith("Bearer ") else b""
+        matches = [(name, stream) for name, stream, secret in runtime["accounts"]
+                   if hmac.compare_digest(received, secret.encode())]
+        if not matches:
+            raise HTTPException(401, "Invalid credentials", headers={"WWW-Authenticate": "Bearer"})
+        return matches[0]
+
+    Account = Annotated[tuple[str, str | None], Depends(reviewer)]
 
     @app.get("/", include_in_schema=False)
     def home():
@@ -123,6 +153,11 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
             raise HTTPException(403, "Source cannot submit this evidence type")
         if settings.allowed_areas and evidence.area not in settings.allowed_areas:
             raise HTTPException(403, "Area is not approved for this source")
+        row, created = save_evidence(source, evidence)
+        response.status_code = 201 if created else 200
+        return {"id": row["id"], "decision": row["decision"], "replay": not created}
+
+    def save_evidence(source, evidence, *, inspect_text=True):
         privacy = None
         digest = None
         if isinstance(evidence, Community):
@@ -131,47 +166,91 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
             original = evidence.text
             evidence, flags = minimize(evidence, identity)
             privacy = {"version": VERSION, "flags": flags, "mode": "rules"}
-            if config.privacy_model_enabled:
+            if config.privacy_model_enabled and inspect_text:
                 try:
                     model_flags = local_privacy_flags(config.model, original)
                     privacy = {"version": VERSION, "flags": sorted(set(flags + model_flags)), "mode": "local-model"}
                 except (URLError, OSError, ValueError, TypeError, KeyError, AttributeError):
                     privacy["mode"] = "rules:model_unavailable_or_invalid"
         try:
-            row, created = store.ingest(source, evidence, privacy=privacy, input_digest=digest)
+            return store.ingest(source, evidence, privacy=privacy, input_digest=digest)
         except Conflict as error:
             raise HTTPException(409, str(error)) from error
-        response.status_code = 201 if created else 200
-        return {"id": row["id"], "decision": row["decision"], "replay": not created}
 
-    def record_review(kind, identity, payload):
+    def webhook_config():
+        config = runtime["config"].whatsapp
+        if config is None:
+            raise HTTPException(404, "WhatsApp intake is disabled")
+        return config
+
+    @app.get("/api/webhooks/whatsapp", include_in_schema=False)
+    def whatsapp_challenge(request: Request):
+        webhook_config()
+        params = request.query_params
+        challenge = params.get("hub.challenge", "")
+        if (params.get("hub.mode") != "subscribe" or not challenge or len(challenge) > 256
+                or not hmac.compare_digest(params.get("hub.verify_token", "").encode(), runtime["verify_token"].encode())):
+            raise HTTPException(403, "Invalid webhook verification")
+        return PlainTextResponse(challenge)
+
+    @app.post("/api/webhooks/whatsapp", include_in_schema=False)
+    async def whatsapp_message(request: Request):
+        config = webhook_config()
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > MAX_EVENT_BYTES:
+                raise HTTPException(413, "Webhook body too large")
+            body.extend(chunk)
+        received = request.headers.get("X-Hub-Signature-256", "").encode()
+        expected = b"sha256=" + hmac.digest(runtime["webhook_secret"].encode(), body, "sha256").hex().encode()
+        if not hmac.compare_digest(received, expected):
+            raise HTTPException(403, "Invalid webhook signature")
+        areas = runtime["config"].sources[config.source].allowed_areas
         try:
-            return store.review(kind, identity, payload.decision, payload.note, runtime["config"].reviewer)
+            records = list(reports(body, config.phone_number_id, areas, now()))
+        except (ValueError, RecursionError) as error:
+            raise HTTPException(400, "Invalid webhook event") from error
+        stored = 0
+        for record in records:
+            _, created = await run_in_threadpool(save_evidence, config.source, record, inspect_text=False)
+            stored += created
+        return {"accepted": stored}
+
+    def record_review(kind, identity, payload, account):
+        try:
+            return store.review(kind, identity, payload.decision, payload.note, *account)
         except KeyError as error:
             raise HTTPException(404, "Item not found") from error
         except Conflict as error:
             raise HTTPException(409, str(error)) from error
 
-    @app.get("/api/dashboard", dependencies=[Depends(reviewer)])
-    def dashboard():
-        return store.dashboard()
+    @app.get("/api/dashboard")
+    def dashboard(account: Account):
+        return {
+            **store.dashboard(account[1]),
+            "account": {"name": account[0], "stream": account[1]},
+            "whatsapp_configured": account[1] in (None, "community") and runtime["config"].whatsapp is not None,
+        }
 
-    @app.get("/api/map", dependencies=[Depends(reviewer)])
-    def map_data():
-        return store.map_coverage(runtime["config"].map_areas)
+    @app.get("/api/map")
+    def map_data(account: Account):
+        return store.map_coverage(runtime["config"].map_areas, account[1])
 
-    @app.get("/api/evidence/{identity}", dependencies=[Depends(reviewer)])
-    def read_evidence(identity: Key):
+    @app.get("/api/evidence/{identity}")
+    def read_evidence(identity: Key, account: Account):
         row = store.get_evidence(identity)
-        if row is None:
+        if row is None or (account[1] and row["kind"] != account[1]):
             raise HTTPException(404, "Evidence not found")
         return row
 
-    @app.get("/api/surveillance/{area}", dependencies=[Depends(reviewer)])
-    def surveillance(area: Key):
-        rules = [rule for rule in runtime["config"].syndrome_rules if rule.area == area]
-        weather = store.surveillance_rows(area, "weather", 151)
-        health = store.surveillance_rows(area, "health", 501)
+    @app.get("/api/surveillance/{area}")
+    def surveillance(area: Key, account: Account):
+        stream = account[1]
+        if stream == "community":
+            raise HTTPException(403, "Climate and health data quality requires the corresponding account")
+        rules = [rule for rule in runtime["config"].syndrome_rules if rule.area == area and stream != "weather"]
+        weather = store.surveillance_rows(area, "weather", 151) if stream != "health" else []
+        health = store.surveillance_rows(area, "health", 501) if stream != "weather" else []
         stamp = now()
         limited = len(health) > 500
         issues = quality_report(weather[:150] + health[:500], stamp)
@@ -187,24 +266,25 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
             ),
         }
 
-    @app.get("/api/model", dependencies=[Depends(reviewer)])
-    def model_status():
+    @app.get("/api/model")
+    def model_status(account: Account):
         return ollama_status(runtime["config"].model)
 
-    @app.get("/api/watch", dependencies=[Depends(reviewer)])
-    def watch():
-        max_ages = {name: entry.watch_age_minutes for name, (entry, _) in runtime["sources"].items()}
+    @app.get("/api/watch")
+    def watch(account: Account):
+        max_ages = {name: entry.watch_age_minutes for name, (entry, _) in runtime["sources"].items()
+                    if account[1] in (None, entry.kind)}
         return [{**row, "kind": runtime["config"].sources[row["source"]].kind} for row in store.watch(max_ages)]
 
-    @app.post("/api/evidence/{identity}/review", dependencies=[Depends(reviewer)])
-    def verify(identity: Key, payload: Review):
-        return record_review("evidence", identity, payload)
+    @app.post("/api/evidence/{identity}/review")
+    def verify(identity: Key, payload: Review, account: Account):
+        return record_review("evidence", identity, payload, account)
 
-    @app.post("/api/briefs", status_code=201, dependencies=[Depends(reviewer)])
-    def draft(payload: BriefRequest):
+    @app.post("/api/briefs", status_code=201)
+    def draft(payload: BriefRequest, account: Account):
         config = runtime["config"]
         stamp = now()
-        evidence = store.verified(payload.area, payload.hazard, stamp)
+        evidence = store.verified(payload.area, payload.hazard, stamp, account[1])
         quality = quality_report([row for row in evidence if row["kind"] == "weather"], stamp)
         blockers = {"future_source_timestamp", "outside_exercise_plausibility_band",
                     "rainfall_interval_unknown", "conflicting_weather_revisions"}
@@ -221,12 +301,14 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
             "area": payload.area, "hazard": payload.hazard, "created_from": stamp.isoformat(),
             "method": method, "evidence": evidence, "procedures": references, "suggestions": suggestions,
             "options": options, "weather_quality": quality,
-        })
+        }, account[1])
 
-    @app.get("/api/briefs/{identity}/warning-draft", dependencies=[Depends(reviewer)])
-    def warning_draft(identity: Key):
+    @app.get("/api/briefs/{identity}/warning-draft")
+    def warning_draft(identity: Key, account: Account):
+        if account[1] not in (None, "weather"):
+            raise HTTPException(403, "Warning preparation requires a climate or admin account")
         try:
-            brief = store.warning_context(identity, now())
+            brief = store.warning_context(identity, now(), account[1])
         except KeyError as error:
             raise HTTPException(404, "Brief not found") from error
         except Conflict as error:
@@ -243,9 +325,9 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
         return {"message": message, "utf8_bytes": len(message.encode()), "status": "requires_authorization",
                 "evidence_ids": [row["id"] for row in brief["evidence"] if row["kind"] == "weather"]}
 
-    @app.post("/api/briefs/{identity}/review", dependencies=[Depends(reviewer)])
-    def disposition(identity: Key, payload: DraftReview):
-        return record_review("brief", identity, payload)
+    @app.post("/api/briefs/{identity}/review")
+    def disposition(identity: Key, payload: DraftReview, account: Account):
+        return record_review("brief", identity, payload, account)
 
     return app
 

@@ -1,7 +1,8 @@
 const byId = id => document.getElementById(id);
 let token = "";
 let busy = false;
-let latestEvidence = [];
+let records = {evidence: [], community: []};
+let accountStream = null;
 let latestHealth = [];
 let mapAreas = [];
 const streamLabels = {weather: "Weather", health: "Aggregate health", community: "Community"};
@@ -132,14 +133,15 @@ function evidenceCard(item, interactive = true) {
   return article;
 }
 
-function renderEvidence() {
-  const type = byId("evidence-type").value;
-  const state = byId("evidence-state").value;
-  const query = byId("evidence-search").value.trim().toLowerCase();
-  const rows = latestEvidence.filter(item => item.kind !== "health" && (!type || item.kind === type) && (!state || item.decision === state) &&
-    (!query || [item.area, item.source, item.id].some(value => value.toLowerCase().includes(query))));
-  byId("evidence-count").textContent = "Showing " + rows.length + " of " + latestEvidence.filter(item => item.kind !== "health").length + " recent records";
-  byId("evidence").replaceChildren(...(rows.length ? rows.map(item => evidenceCard(item))
+function renderEvidence(section) {
+  const state = byId(section + "-state").value;
+  const query = byId(section + "-search").value.trim().toLowerCase();
+  const recent = records[section];
+  const rows = recent.filter(item => (!state || item.decision === state) &&
+    (!query || [item.area, item.source, item.id, labelFor(item.payload.topic || "")].some(
+      value => value.toLowerCase().includes(query))));
+  byId(section + "-count").textContent = "Showing " + rows.length + " of " + recent.length + " recent records";
+  byId(section).replaceChildren(...(rows.length ? rows.map(item => evidenceCard(item))
     : [node("p", "No matching records.", "empty")]));
 }
 
@@ -176,17 +178,17 @@ function renderMap() {
       pins.push(pin);
     }
     const link = node("a", "Review " + label);
-    link.href = kind === "health" ? "#health-view" : "#evidence-view";
+    const section = {weather: "evidence", community: "community", health: "health"}[kind];
+    link.href = "#" + section + "-view";
     link.addEventListener("click", () => {
       if (kind === "health") {
         byId("health-area").value = area.id;
         byId("health-state").value = "";
         renderHealth();
       } else {
-        byId("evidence-type").value = kind;
-        byId("evidence-state").value = "";
-        byId("evidence-search").value = area.id;
-        renderEvidence();
+        byId(section + "-state").value = "";
+        byId(section + "-search").value = area.id;
+        renderEvidence(section);
       }
     });
     card.append(link);
@@ -228,7 +230,8 @@ function briefCard(item) {
   const article = node("article", "", "card");
   const heading = node("div", "", "card-heading");
   heading.append(node("h3", draft.area + " · " + draft.hazard), badge(item.decision));
-  article.append(heading, node("p", labelFor(draft.method) + " · " + formatTime(item.created_at), "meta"));
+  const scope = accountStream ? "" : (streamLabels[item.stream] || "Cross-stream") + " · ";
+  article.append(heading, node("p", scope + labelFor(draft.method) + " · " + formatTime(item.created_at), "meta"));
   const list = node("ul", "");
   for (const suggestion of draft.suggestions) {
     const task = node("li", "");
@@ -262,7 +265,8 @@ function briefCard(item) {
   if (item.decision === "pending" && (draft.suggestions.length || draft.options?.length)) {
     article.append(reviewForm("/api/briefs/" + item.id + "/review", item.id, "approved_for_planning", "Approve for planning"));
   }
-  if (item.decision === "approved_for_planning" && ["flood", "heat"].includes(draft.hazard)) {
+  if ([null, "weather"].includes(accountStream) && [null, "weather"].includes(item.stream) &&
+      item.decision === "approved_for_planning" && ["flood", "heat"].includes(draft.hazard)) {
     const button = node("button", "Prepare warning draft", "secondary");
     button.type = "button";
     const output = node("div", "");
@@ -291,7 +295,21 @@ function briefCard(item) {
 async function refresh() {
   const [data, areas] = await Promise.all([request("/api/dashboard"), request("/api/map")]);
   mapAreas = areas;
-  const metrics = Object.entries(streamLabels).map(([kind, name]) => {
+  accountStream = data.account.stream;
+  byId("account-name").textContent = data.account.name + " · " + (streamLabels[accountStream] || "Admin");
+  byId("whatsapp-hint").hidden = !data.whatsapp_configured;
+  const climate = !accountStream || accountStream === "weather";
+  byId("plans-nav").textContent = climate ? "Climate plans & warnings" : streamLabels[accountStream] + " plans";
+  byId("plans-heading").textContent = climate ? "Plans and warning drafts" : "Preparedness plans";
+  byId("quality-nav").hidden = accountStream === "community";
+  for (const link of document.querySelectorAll(".nav [data-stream]")) {
+    link.hidden = Boolean(accountStream && link.dataset.stream !== accountStream);
+  }
+  const layer = byId("map-stream");
+  for (const option of layer.options) option.hidden = Boolean(accountStream && option.value !== accountStream);
+  if (accountStream) layer.value = accountStream;
+  layer.disabled = Boolean(accountStream);
+  const metrics = Object.entries(streamLabels).filter(([kind]) => !accountStream || accountStream === kind).map(([kind, name]) => {
     const rows = data.counts.filter(row => row.kind === kind);
     const metric = node("article", "", "metric");
     metric.append(node("h3", name), node("strong", rows.reduce((sum, row) => sum + row.count, 0)),
@@ -300,9 +318,10 @@ async function refresh() {
     return metric;
   });
   byId("counts").replaceChildren(...metrics);
-  latestEvidence = data.evidence;
+  records = {evidence: data.weather_evidence, community: data.community_evidence};
   latestHealth = data.health_evidence;
-  renderEvidence();
+  renderEvidence("evidence");
+  renderEvidence("community");
   const healthArea = byId("health-area");
   const selected = healthArea.value;
   healthArea.replaceChildren(new Option("All areas", ""), ...areas.map(area => new Option(area.label.replaceAll("-", " "), area.id)));
@@ -327,7 +346,7 @@ async function refresh() {
   byId("model-status").textContent = status[model.state];
   await refreshWatch();
   byId("workspace").hidden = false;
-  byId("refresh").hidden = false;
+  byId("account-tools").hidden = false;
   byId("access").hidden = true;
   renderView();
 }
@@ -342,7 +361,8 @@ byId("access").addEventListener("submit", event => {
 });
 function renderView() {
   const views = [...document.querySelectorAll("[data-view]")];
-  const active = views.find(view => "#" + view.id === location.hash) || views[0];
+  const available = [...document.querySelectorAll(".nav a:not([hidden])")];
+  const active = views.find(view => available.some(link => link.hash === location.hash && link.hash === "#" + view.id)) || views[0];
   for (const view of views) view.hidden = view !== active;
   for (const link of document.querySelectorAll(".nav a")) {
     if (link.hash === "#" + active.id) link.setAttribute("aria-current", "page");
@@ -350,9 +370,13 @@ function renderView() {
   }
 }
 window.addEventListener("hashchange", renderView);
-byId("evidence-filter").addEventListener("input", renderEvidence);
-byId("evidence-filter").addEventListener("submit", event => event.preventDefault());
-byId("evidence-filter").addEventListener("reset", () => requestAnimationFrame(renderEvidence));
+for (const section of ["evidence", "community"]) {
+  const form = byId(section + "-filter");
+  form.addEventListener("input", () => renderEvidence(section));
+  form.addEventListener("submit", event => event.preventDefault());
+  form.addEventListener("reset", () => requestAnimationFrame(() => renderEvidence(section)));
+}
+byId("sign-out").addEventListener("click", () => location.replace(location.pathname));
 
 byId("refresh").addEventListener("click", event => void run(async () => {}, event.currentTarget));
 byId("draft").addEventListener("submit", event => {
@@ -465,8 +489,8 @@ byId("surveillance").addEventListener("submit", event => {
       card.append(evidenceLinks(issue.evidence_ids));
       results.push(card);
     }
-    results.push(node("h3", "Forecast calibration review"));
-    if (!data.calibration.length) results.push(node("p", "No unambiguous verified pairs at matching times and intervals.", "meta"));
+    if (accountStream !== "health") results.push(node("h3", "Forecast calibration review"));
+    if (accountStream !== "health" && !data.calibration.length) results.push(node("p", "No unambiguous verified pairs at matching times and intervals.", "meta"));
     for (const pair of data.calibration) {
       const card = node("article", "", "card finding");
       const unit = pair.metric === "air_temperature_c" ? " °C" : " mm / " + pair.accumulation_minutes + " min";

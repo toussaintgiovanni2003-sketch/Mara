@@ -107,3 +107,6 @@ dialog .heading { margin-bottom: 9px; align-items: center; }
 .map-credit { margin-top: 9px; }
 .warning-preview { width: 100%; min-height: 90px; margin-block: 8px; font: inherit; color: inherit; }
 @media (max-width: 690px) { .map-layout { grid-template-columns: 1fr; } }
+#community-filter { margin: 10px 0; }
+#account-tools { align-items: center; }
+.metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 115px), 1fr)); }
