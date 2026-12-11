@@ -140,3 +140,10 @@
 - Live CPU smoke with Ollama 0.40.21 and Qwen3-VL 2B Instruct returned valid structured output for all four synthetic illustrations in 53–64 seconds each. It matched flooding and road blockage. It returned road blockage for both the clogged-drain illustration and the scene with no clear hazard. Keep suggestions advisory and evaluate false positives and drainage recall on a larger fictional photo set before connecting resident uploads.
 
 - Documented the next agent feature on the roadmap: combine photo and text evidence, confirm a public place match, and collect explicitly opted-in, reviewed training examples for versioned batch updates. Added personal-computer installation instructions. This documentation change does not add an upload endpoint, external map lookup, or training pipeline.
+
+# Role-based dashboard redesign
+
+- Applied the approved MaRa layouts to the combined admin, Climate, Community and Health dashboards. The combined view links the three streams with an AI coordinator diagram and shows a cited action from a pending cross-stream brief. Climate shows verified matched rainfall pairs and the warning-review entry point. Health shows comparable verified clinic aggregates and coverage. Community shows configured reporting areas and an incident queue with one selected report.
+- The new coordination endpoint is admin-only. Existing source, evidence, map, quality and brief scopes remain in force. Community and admin reviewers can save a team assignment on a current community record. Assignment is audited, retry-safe and separate from verification or delivery. There is no external notification in this workflow.
+- The dashboard reflects available sources. Live agency advisories are linked to the Met Service directly. Community corroboration, symptom check-ins, and assignment acknowledgement and clearance have no live feeds or workflow in this change.
+- Verified 75 tests with two opt-in model tests skipped. Chromium checked the four dashboards, unauthorized bookmarked overview navigation and follow-up assignment at phone width using fictional data.

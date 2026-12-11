@@ -13,7 +13,7 @@ from pydantic import Field, TypeAdapter
 from starlette.concurrency import run_in_threadpool
 
 from .database import Conflict, HubStore, now
-from .models import BriefRequest, Community, DraftReview, Evidence, Key, Kind, Procedure, Review, StrictShape
+from .models import BriefRequest, Community, DraftReview, Evidence, FollowUp, Key, Kind, Procedure, Review, StrictShape
 from .planner import assess_options, ollama_status, plan, retrieve
 from .privacy import VERSION, aliases, local_privacy_flags, minimize
 from .surveillance import SyndromeRule, calibration_pairs, quality_report, screen
@@ -231,6 +231,26 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
             "account": {"name": account[0], "stream": account[1]},
             "whatsapp_configured": account[1] in (None, "community") and runtime["config"].whatsapp is not None,
         }
+
+    @app.get("/api/coordination")
+    def coordination(account: Account):
+        if account[1] is not None:
+            raise HTTPException(403, "The combined dashboard requires an admin account")
+        for brief in store.pending_coordination_briefs():
+            for suggestion in brief["payload"]["suggestions"]:
+                return {"suggestion": suggestion, "area": brief["payload"]["area"]}
+        return {"suggestion": None}
+
+    @app.post("/api/evidence/{identity}/follow-up")
+    def assign_followup(identity: Key, payload: FollowUp, account: Account):
+        if account[1] not in (None, "community"):
+            raise HTTPException(403, "Follow-up assignment requires a community or admin account")
+        try:
+            return store.assign_followup(identity, payload.owner, account[0])
+        except KeyError as error:
+            raise HTTPException(404, "Community report not found") from error
+        except Conflict as error:
+            raise HTTPException(409, str(error)) from error
 
     @app.get("/api/map")
     def map_data(account: Account):

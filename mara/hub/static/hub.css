@@ -110,3 +110,39 @@ dialog .heading { margin-bottom: 9px; align-items: center; }
 #community-filter { margin: 10px 0; }
 #account-tools { align-items: center; }
 .metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 115px), 1fr)); }
+
+.masthead { background: #f5f9fc; color: #233f55; border-bottom: 1px solid var(--line); }
+.brand { color: #132b49; }
+.brand-mark { width: auto; height: auto; padding: 4px 8px; background: none; color: #112847; font-size: 1.65rem; }
+.nav { gap: 6px; }
+.nav a { border: 0; border-radius: 6px; padding: 8px 12px; }
+.nav a[aria-current="page"] { background: #196747; color: white; border-radius: 6px; }
+.overview-grid,.incident-layout,.chart-layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 12px; }
+.overview-grid { margin-bottom: 12px; }
+.overview-grid .map-panel { margin: 0; }
+.overview-grid .map-layout { grid-template-columns: 1fr; }
+.coordinator { align-self: start; }
+.streams { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 12px; }
+.streams a { position: relative; text-align: center; padding: 8px 3px; border: 1px solid #a6cbbb; border-radius: 8px; background: #edf7f2; color: #153e32; overflow-wrap: anywhere; }
+.streams a::after { position: absolute; top: 100%; left: 50%; height: 23px; border-left: 2px solid #267753; content: ""; }
+.brain { display: grid; place-items: center; margin: 23px auto 14px; color: #173950; background: #eaf2f7; border: 2px solid #31607a; border-radius: 50%; width: 80px; height: 80px; }
+.coordination-action,.assignment { border: 1px solid #c7e0d3; background: #f0f8f4; padding: 10px; border-radius: 8px; }
+.stream-summary,.dashboard-links,#community-detail { margin: 12px 0; }
+.dashboard-links a { color: #174e69; }
+#community-map { width: 100%; display: block; margin: 8px 0; background: #ddebf4; border-radius: 8px; }
+#community-map circle { fill: #345e7d; stroke: white; stroke-width: 3px; }
+#community-map circle[data-current="true"] { fill: #217253; }
+#community-map text { fill: #173950; font: 17px system-ui, sans-serif; }
+.incident-queue { display: grid; gap: 6px; margin-top: 6px; }
+.incident-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; text-align: start; color: #173950; background: #f3f7f9; }
+.incident-row[aria-pressed="true"] { background: #d9efe3; }
+.incident-row small { display: block; font-weight: normal; }
+.bar-chart { display: grid; gap: 8px; margin: 8px 0; }
+.bar-group { border-bottom: 1px solid var(--line); padding-bottom: 5px; }
+.bar-line { display: grid; grid-template-columns: minmax(55px,1fr) minmax(100px, 1fr); gap: 5px; align-items: center; }
+.bar-line meter { width: 100%; accent-color: #21694b; }
+.bar-line:nth-child(2) meter { accent-color: #2f6081; }
+@media (max-width: 760px) { .overview-grid,.incident-layout,.chart-layout { grid-template-columns: 1fr; } }
+.streams { position: relative; }
+.streams::after { position: absolute; top: calc(100% + 13px); left: 16.5%; right: 16.5%; border-top: 2px solid #267753; content: ""; }
+.streams a:first-child::after,.streams a:last-child::after { height: 13px; }

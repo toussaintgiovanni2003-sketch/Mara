@@ -97,3 +97,5 @@ See [SYNDROMIC_SURVEILLANCE.md](SYNDROMIC_SURVEILLANCE.md) for the data-quality 
 ## Verification scope
 
 Run `python -m pytest -q`. Unit and integration tests cover source roles, deduplication, small counts, separate verification and planning approval, forecast normalization, radio ID and time semantics, scoped procedure retrieval, resource blockers, and rejecting fabricated model references. The deployed model, live health and WhatsApp feeds, operational authorization, and hardware remain separate validation tasks.
+
+The combined overview is admin-only. Scoped sign-ins open their Climate, Community, or Health dashboard. Climate compares verified rainfall pairs and links to the Met Service for official alerts. Health charts a single comparable clinic aggregate series and shows reporting coverage. Community reviewers and admins can record a responsible team for a current report. This assignment records ownership for follow-up and does not verify the report or notify the team.
