@@ -114,7 +114,7 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+            "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
         )
         return response
 

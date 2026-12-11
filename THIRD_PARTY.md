@@ -22,6 +22,6 @@ The signed peer prototype uses [cryptography](https://github.com/pyca/cryptograp
 
 The optional USB bench tooling uses the [Meshtastic Python SDK](https://github.com/meshtastic/python) under GPL-3.0 and [PyPubSub](https://github.com/schollii/pypubsub) under BSD-2-Clause. Review the SDK's distribution obligations before combining or packaging it with MaRa.
 
-The coordination map's local coastline is derived from the [Natural Earth 1:10m Admin 0 Countries dataset](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-countries/), distributed in the [public domain](https://www.naturalearthdata.com/about/terms-of-use/).
+The interactive maps use [Leaflet 1.9.4](https://leafletjs.com/) under BSD-2-Clause and display [OpenStreetMap](https://www.openstreetmap.org/copyright) tiles with attribution. OpenStreetMap data is available under the Open Database License. The tile service has its own [usage policy](https://operations.osmfoundation.org/policies/tiles/).
 
 The optional local photo classifier uses [Pillow](https://github.com/python-pillow/Pillow) under the HPND license and [Qwen3-VL-2B-Instruct](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct) under Apache 2.0. The model is downloaded separately through Ollama.

@@ -6,6 +6,7 @@ let accountStream = null;
 let selectedIncident = null;
 let latestHealth = [];
 let mapAreas = [];
+const coverageMaps = new Map();
 const streamLabels = {weather: "Weather", health: "Aggregate health", community: "Community"};
 const stateLabels = {
   pending: "Pending review", verified: "Verified", rejected: "Rejected", withdrawn: "Withdrawn",
@@ -197,29 +198,56 @@ function renderHealth() {
     : [node("p", "No recent health reports match these filters.", "empty")]));
 }
 
+function initializeCoverageMap(id) {
+  const map = L.map(id, {scrollWheelZoom: false, maxZoom: 19});
+  const status = byId(id + "-status");
+  const bounds = L.latLngBounds([10.02, -61.95], [11.38, -60.49]);
+  const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    referrerPolicy: "strict-origin-when-cross-origin",
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+  });
+  let missing = false;
+  tiles.on("loading", () => { missing = false; });
+  tiles.on("tileerror", () => { missing = true; });
+  tiles.on("load", () => {
+    status.textContent = missing ? "Some map tiles are unavailable. Reporting areas are listed below." : "";
+    status.hidden = !missing;
+  });
+  map.attributionControl.setPrefix(false);
+  map.fitBounds(bounds, {padding: [12, 12]});
+  tiles.addTo(map);
+  const markers = L.layerGroup().addTo(map);
+  const instance = {map, markers};
+  coverageMaps.set(id, instance);
+  return instance;
+}
+
 function renderMap(community = false) {
   const kind = community ? "community" : byId("map-stream").value;
-  const svg = "http://www.w3.org/2000/svg";
-  const pins = [];
+  const id = community ? "community-map" : "area-map";
+  if (!byId(id).clientWidth) return;
+  const instance = coverageMaps.get(id) || initializeCoverageMap(id);
+  instance.map.invalidateSize({pan: false});
+  instance.markers.clearLayers();
   const cards = mapAreas.map(area => {
     const coverage = area.streams[kind];
     const label = area.label.replaceAll("-", " ");
-    const card = node("article", "");
-    card.append(node("h3", label), node("p", coverage
+    const counts = coverage
       ? coverage.current + " current verified · " + coverage.pending + " current pending · " + coverage.received + " retained"
-      : "No reports received for this layer", "meta"));
+      : "No reports received for this layer";
+    const card = node("article", "");
+    card.append(node("h3", label), node("p", counts, "meta"));
     if (area.latitude == null) {
       card.append(node("p", "Area marker unavailable", "meta"));
     } else {
-      const pin = document.createElementNS(svg, "circle");
-      pin.setAttribute("cx", (area.longitude + 62.05) * 360);
-      pin.setAttribute("cy", (11.45 - area.latitude) * 375);
-      pin.setAttribute("r", 9);
-      pin.dataset.current = Boolean(coverage?.current);
-      const title = document.createElementNS(svg, "title");
-      title.textContent = label;
-      pin.append(title);
-      pins.push(pin);
+      const marker = L.circleMarker([area.latitude, area.longitude], {
+        radius: 8, color: "#fff", weight: 2,
+        fillColor: coverage?.current ? "#217253" : "#345e7d", fillOpacity: 1,
+      });
+      const popup = node("div", "");
+      popup.append(node("strong", label), node("p", counts));
+      marker.bindPopup(popup).addTo(instance.markers);
     }
     const link = node("a", "Review " + label);
     const section = {weather: "evidence", community: "community", health: "health"}[kind];
@@ -238,7 +266,6 @@ function renderMap(community = false) {
     card.append(link);
     return card;
   });
-  byId(community ? "community-pins" : "map-pins").replaceChildren(...pins);
   byId(community ? "community-areas" : "map-areas").replaceChildren(...(cards.length ? cards : [node("p", "No areas configured or reported.", "empty")]));
 }
 
@@ -493,8 +520,6 @@ async function refresh() {
   healthArea.replaceChildren(new Option("All areas", ""), ...areas.map(area => new Option(area.label.replaceAll("-", " "), area.id)));
   healthArea.value = areas.some(area => area.id === selected) ? selected : "";
   renderHealth();
-  renderMap();
-  if (!accountStream || accountStream === "community") renderMap(true);
   if (!accountStream || accountStream === "weather") await renderClimate(records.evidence);
   if (!accountStream) await renderCoordination();
   byId("known-areas").replaceChildren(...[...new Set(data.evidence.map(item => item.area))].sort().map(area => {
@@ -533,6 +558,8 @@ function renderView() {
   const available = [...document.querySelectorAll(".nav a:not([hidden])")];
   const active = views.find(view => available.some(link => link.hash === location.hash && link.hash === "#" + view.id)) || views.find(view => "#" + view.id === available[0]?.hash) || views[0];
   for (const view of views) view.hidden = view !== active;
+  if (active.id === "overview") renderMap();
+  if (active.id === "community-view") renderMap(true);
   for (const link of document.querySelectorAll(".nav a")) {
     if (link.hash === "#" + active.id) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");

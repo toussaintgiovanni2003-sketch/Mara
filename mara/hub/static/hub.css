@@ -97,14 +97,9 @@ dialog .heading { margin-bottom: 9px; align-items: center; }
 #notice { color: #224c69; }
 .map-panel, .health-sources { margin: 12px 0; }
 .map-layout { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; margin-top: 12px; }
-#area-map { width: 100%; max-height: 430px; background: #ddebF4; border: 1px solid var(--line); border-radius: 9px; }
-#area-map text { fill: #173950; font: 17px system-ui, sans-serif; }
-#area-map circle { fill: #345e7d; stroke: #fff; stroke-width: 3px; }
-#area-map circle[data-current="true"] { fill: #217253; }
 .area-list article + article { border-top: 1px solid var(--line); }
 .area-list article { padding: 8px 0; }
 .area-list a { display: inline-block; margin-top: 3px; color: #1c5375; }
-.map-credit { margin-top: 9px; }
 .warning-preview { width: 100%; min-height: 90px; margin-block: 8px; font: inherit; color: inherit; }
 @media (max-width: 690px) { .map-layout { grid-template-columns: 1fr; } }
 #community-filter { margin: 10px 0; }
@@ -129,10 +124,6 @@ dialog .heading { margin-bottom: 9px; align-items: center; }
 .coordination-action,.assignment { border: 1px solid #c7e0d3; background: #f0f8f4; padding: 10px; border-radius: 8px; }
 .stream-summary,.dashboard-links,#community-detail { margin: 12px 0; }
 .dashboard-links a { color: #174e69; }
-#community-map { width: 100%; display: block; margin: 8px 0; background: #ddebf4; border-radius: 8px; }
-#community-map circle { fill: #345e7d; stroke: white; stroke-width: 3px; }
-#community-map circle[data-current="true"] { fill: #217253; }
-#community-map text { fill: #173950; font: 17px system-ui, sans-serif; }
 .incident-queue { display: grid; gap: 6px; margin-top: 6px; }
 .incident-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; text-align: start; color: #173950; background: #f3f7f9; }
 .incident-row[aria-pressed="true"] { background: #d9efe3; }
@@ -146,3 +137,6 @@ dialog .heading { margin-bottom: 9px; align-items: center; }
 .streams { position: relative; }
 .streams::after { position: absolute; top: calc(100% + 13px); left: 16.5%; right: 16.5%; border-top: 2px solid #267753; content: ""; }
 .streams a:first-child::after,.streams a:last-child::after { height: 13px; }
+
+.osm-map { width: 100%; height: clamp(260px, 34vw, 410px); background: #deebf3; border: 1px solid var(--line); border-radius: 9px; }
+.map-status { margin-block: 6px; }
