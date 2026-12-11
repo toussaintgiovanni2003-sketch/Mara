@@ -9,6 +9,13 @@ from typing import Literal
 from .models import Community, StrictShape
 
 VERSION = "community-minimization-v1"
+OBSERVATIONS = (
+    ("drainage", re.compile(r"\b(?:clogged|blocked)\s+drains?\b|\b(?:drains?|drainage)\b.{0,28}\b(?:clogged|blocked)\b", re.I)),
+    ("road_blockage", re.compile(r"\bblocked\s+(?:roads?|streets?)\b|\b(?:roads?|streets?)\b.{0,28}\b(?:blocked|closed)\b", re.I)),
+    ("flooding", re.compile(r"\b(?:flooding|flooded|standing water)\b", re.I)),
+)
+
+
 SIGNALS = {
     "access": r"\b(road|bridge|route|access|carretera|puente)\b",
     "power": r"\b(power|battery|generator|electricidad|bater[ií]a)\b",
@@ -36,13 +43,24 @@ def aliases(key: str, source: str, report: Community) -> tuple[str, str]:
     return identity, digest
 
 
+def observation_topic(text):
+    if re.search(r"\b(?:not|never|no|no longer)\s+(?:clogged|blocked|closed|flooded|flooding|standing water)\b",
+                 text, re.IGNORECASE):
+        return None
+    matches = [name for name, pattern in OBSERVATIONS if pattern.search(text)]
+    return matches[0] if len(matches) == 1 else None
+
+
 def projected_text(text: str, declared="other") -> tuple[str, str, list[str]]:
     candidates = [label for label, pattern in SIGNALS.items() if re.search(pattern, text, re.IGNORECASE)]
-    topic = declared if declared != "other" else candidates[0] if len(candidates) == 1 else "other"
+    topic = declared
+    if declared in {"access", "other"}:
+        topic = observation_topic(text) or (candidates[0] if declared == "other" and len(candidates) == 1 else declared)
     flags = [label for label, pattern in INDICATORS.items() if re.search(pattern, text, re.IGNORECASE)]
     if len(candidates) > 1:
         flags.append("multiple_possible_topics")
-    return topic, f"{topic.capitalize()} observation reported. Original free text excluded.", flags
+    label = topic.replace("_", " ").capitalize()
+    return topic, f"{label} observation reported. Original free text excluded.", flags
 
 
 def minimize(report: Community, identity: str) -> tuple[Community, list[str]]:

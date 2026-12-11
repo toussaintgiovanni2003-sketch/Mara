@@ -14,6 +14,7 @@ OLLAMA_ORIGIN = "http://127.0.0.1:11434"
 MODEL_LOCK = Lock()
 
 TOPIC_ACTIONS = {
+    "drainage": "verify_observation", "road_blockage": "verify_access", "flooding": "verify_observation",
     "access": "verify_access", "power": "verify_site_power", "communications": "verify_connectivity",
     "shelter": "verify_shelter", "supplies": "verify_supplies", "other": "verify_observation",
 }

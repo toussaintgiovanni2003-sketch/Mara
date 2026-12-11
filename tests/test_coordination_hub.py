@@ -21,7 +21,8 @@ def client(tmp_path, monkeypatch):
     config = Config.model_validate_json((EXAMPLE / "config.json").read_bytes())
     config.procedure_file = EXAMPLE / "procedures.json"
     config.model = None
-    for env in [config.privacy_key_env, config.reviewer_token_env, *(source.token_env for source in config.sources.values())]:
+    for env in [config.privacy_key_env, config.reviewer_token_env, *(source.token_env for source in config.sources.values()),
+                *(account.token_env for account in config.reviewers.values())]:
         monkeypatch.setenv(env, env + "x" * 40)
     with TestClient(create_app(config, tmp_path / "hub.sqlite3")) as test_client:
         yield test_client
@@ -430,3 +431,89 @@ def test_calibration_and_warning_follow_verified_evidence(client):
                             json={"decision": "withdrawn", "note": "Exercise correction"})
     assert withdrawn.status_code == 200
     assert client.get(path, headers=REVIEWER).status_code == 409
+
+
+def test_stream_accounts_isolate_reads_writes_and_plans(client):
+    climate = headers("MARA_CLIMATE_REVIEWER_TOKEN")
+    health_account = headers("MARA_HEALTH_REVIEWER_TOKEN")
+    community_account = headers("MARA_COMMUNITY_REVIEWER_TOKEN")
+    assert client.get("/api/dashboard", headers=COMMUNITY).status_code == 401
+    data = common() | {"kind": "community", "topic": "other", "text": "Fictional road blocked"}
+    item = client.post("/api/ingest/community-example", headers=COMMUNITY, json=data).json()["id"]
+    for account in (climate, health_account):
+        assert client.get(f"/api/evidence/{item}", headers=account).status_code == 404
+        assert not client.get("/api/dashboard", headers=account).json()["evidence"]
+        assert all(not area["streams"] for area in client.get("/api/map", headers=account).json())
+        assert all(row["kind"] != "community" for row in client.get("/api/watch", headers=account).json())
+    decision = {"decision": "verified", "note": "Synthetic reviewer note"}
+    path = f"/api/evidence/{item}/review"
+    assert client.post(path, headers=climate, json=decision).status_code == 404
+    assert client.post(path, headers=community_account, json=decision).status_code == 200
+    assert not client.get("/api/dashboard", headers=climate).json()["reviews"]
+    admin = client.get("/api/dashboard", headers=REVIEWER).json()
+    assert admin["reviews"][0]["reviewer"] == "community-reviewer"
+    assert admin["community_evidence"][0]["payload"]["topic"] == "road_blockage"
+    plan_input = {"area": "example-district", "hazard": "flood"}
+    plan = client.post("/api/briefs", headers=community_account, json=plan_input).json()
+    assert {row["id"] for row in plan["payload"]["evidence"]} == {item}
+    assert not client.get("/api/dashboard", headers=climate).json()["briefs"]
+    assert client.get("/api/dashboard", headers=REVIEWER).json()["briefs"][0]["id"] == plan["id"]
+    wrong_review = client.post(f"/api/briefs/{plan['id']}/review", headers=climate,
+                               json={"decision": "rejected", "note": "Fictional decision"})
+    assert wrong_review.status_code == 404
+    assert client.get(f"/api/briefs/{plan['id']}/warning-draft", headers=community_account).status_code == 403
+
+
+def test_signed_whatsapp_intake_minimizes_reports_and_ignores_other_numbers(tmp_path, monkeypatch):
+    import hmac
+    import json
+
+    from mara.hub.api import WhatsAppConfig
+
+    config = Config.model_validate_json((EXAMPLE / "config.json").read_bytes())
+    config.procedure_file = EXAMPLE / "procedures.json"
+    config.whatsapp = WhatsAppConfig(source="community-example", phone_number_id="123",
+                                     app_secret_env="FIXTURE_META_SECRET", verify_token_env="FIXTURE_META_VERIFY")
+    envs = (config.privacy_key_env, config.reviewer_token_env, "FIXTURE_META_SECRET", "FIXTURE_META_VERIFY",
+            *(item.token_env for item in config.sources.values()),
+            *(item.token_env for item in config.reviewers.values()))
+    for env in envs:
+        monkeypatch.setenv(env, env + "x" * 40)
+    path = "/api/webhooks/whatsapp"
+    params = {"hub.mode": "subscribe", "hub.challenge": "fictional", "hub.verify_token": "unknown"}
+    stamp = str(int(datetime.now(UTC).timestamp()))
+    messages = [
+        {"id": f"fixture-{index}", "from": "5555555555", "timestamp": stamp,
+         "type": "text", "text": {"body": body}}
+        for index, body in enumerate([
+            "example-district | clogged drain near the fictional library",
+            "example-district | street blocked, contact demo@example.invalid",
+            "unapproved | blocked road",
+            "example-district | road is not blocked",
+        ])
+    ]
+    value = {"metadata": {"phone_number_id": "123"}, "messages": messages}
+
+    def signed(payload):
+        body = json.dumps({"object": "whatsapp_business_account", "entry": [{"changes": [
+            {"field": "messages", "value": payload}
+        ]}]}).encode()
+        signature = hmac.digest(("FIXTURE_META_SECRET" + "x" * 40).encode(), body, "sha256").hex()
+        return body, {"X-Hub-Signature-256": "sha256=" + signature}
+
+    database = tmp_path / "whatsapp.sqlite3"
+    with TestClient(create_app(config, database)) as client:
+        assert client.get(path, params=params).status_code == 403
+        params["hub.verify_token"] = "FIXTURE_META_VERIFY" + "x" * 40
+        assert client.get(path, params=params).text == "fictional"
+        body, signature = signed(value)
+        assert client.post(path, content=body).status_code == 403
+        wrong, wrong_signature = signed(value | {"metadata": {"phone_number_id": "456"}})
+        assert client.post(path, content=wrong, headers=wrong_signature).json() == {"accepted": 0}
+        assert client.post(path, content=body, headers=signature).json() == {"accepted": 2}
+        assert client.post(path, content=body, headers=signature).json() == {"accepted": 0}
+        records = client.get("/api/dashboard", headers=REVIEWER).json()["community_evidence"]
+        assert {record["payload"]["topic"] for record in records} == {"drainage", "road_blockage"}
+        assert {record["decision"] for record in records} == {"pending"}
+    for private in (b"5555555555", b"demo@example.invalid", b"fictional library", b"fixture-0"):
+        assert private not in database.read_bytes()

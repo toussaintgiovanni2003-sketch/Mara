@@ -59,5 +59,19 @@
       "latitude": 11.22,
       "longitude": -60.69
     }
+  },
+  "reviewers": {
+    "climate-reviewer": {
+      "stream": "weather",
+      "token_env": "MARA_CLIMATE_REVIEWER_TOKEN"
+    },
+    "health-reviewer": {
+      "stream": "health",
+      "token_env": "MARA_HEALTH_REVIEWER_TOKEN"
+    },
+    "community-reviewer": {
+      "stream": "community",
+      "token_env": "MARA_COMMUNITY_REVIEWER_TOKEN"
+    }
   }
 }

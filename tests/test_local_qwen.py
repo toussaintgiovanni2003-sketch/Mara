@@ -24,7 +24,8 @@ def test_local_qwen_hub_workflow(tmp_path, monkeypatch):
     config = Config.model_validate_json((FIXTURES / "config.json").read_bytes())
     config.procedure_file = FIXTURES / "procedures.json"
     for variable in (config.privacy_key_env, config.reviewer_token_env,
-                     *(source.token_env for source in config.sources.values())):
+                     *(source.token_env for source in config.sources.values()),
+                     *(account.token_env for account in config.reviewers.values())):
         monkeypatch.setenv(variable, uuid4().hex + uuid4().hex)
 
     def auth(variable):

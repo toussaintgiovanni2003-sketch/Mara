@@ -58,7 +58,7 @@ class HubStore:
             db.execute("BEGIN IMMEDIATE")
             for table, columns in {
                 "evidence": {"privacy": "TEXT", "input_digest": "TEXT"},
-                "briefs": {"privacy_version": "TEXT"},
+                "briefs": {"privacy_version": "TEXT", "stream": "TEXT"},
             }.items():
                 existing = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
                 for name, kind in columns.items():
@@ -90,7 +90,7 @@ class HubStore:
                 raise Conflict("Source reused an ID for different evidence")
             return self._decode(row), result.rowcount == 1
 
-    def review(self, kind, target, decision, note, reviewer):
+    def review(self, kind, target, decision, note, reviewer, stream=None):
         table = "evidence" if kind == "evidence" else "briefs"
         stamp = now().isoformat()
         with self.connect() as db:
@@ -99,6 +99,8 @@ class HubStore:
             if row is None or (kind == "evidence" and row["kind"] == "community" and not row["privacy"]) or (
                 kind == "brief" and row["privacy_version"] != VERSION
             ):
+                raise KeyError(target)
+            if stream and row["kind" if kind == "evidence" else "stream"] != stream:
                 raise KeyError(target)
             prior = "verified" if kind == "evidence" and decision == "withdrawn" else "pending"
             if row["decision"] != prior:
@@ -130,22 +132,22 @@ class HubStore:
             """, (kind, target, decision, note, reviewer, stamp))
             return self._decode(db.execute(f"SELECT * FROM {table} WHERE id = ?", (target,)).fetchone())
 
-    def verified(self, area, hazard, when: datetime):
+    def verified(self, area, hazard, when: datetime, stream=None):
         with self.connect() as db:
             rows = db.execute("""
                 SELECT * FROM evidence
                 WHERE area = ? AND (hazard = ? OR kind = 'health' OR hazard = 'communications')
-                  AND decision = 'verified' AND expires_at > ?
+                  AND decision = 'verified' AND expires_at > ? AND (? IS NULL OR kind = ?)
                   AND (kind <> 'community' OR privacy IS NOT NULL)
                 ORDER BY inserted_at DESC, id DESC LIMIT 30
-            """, (area, hazard, when.isoformat()))
+            """, (area, hazard, when.isoformat(), stream, stream))
             return [self._decode(row) for row in rows]
 
-    def add_brief(self, payload):
+    def add_brief(self, payload, stream=None):
         with self.connect() as db:
             identity = uuid4().hex
-            db.execute("INSERT INTO briefs(id, created_at, payload, privacy_version) VALUES (?, ?, ?, ?)",
-                       (identity, now().isoformat(), packed(payload), VERSION))
+            db.execute("INSERT INTO briefs(id, created_at, payload, privacy_version, stream) VALUES (?, ?, ?, ?, ?)",
+                       (identity, now().isoformat(), packed(payload), VERSION, stream))
             return self._decode(db.execute("SELECT * FROM briefs WHERE id = ?", (identity,)).fetchone())
 
     def get_evidence(self, identity):
@@ -187,27 +189,27 @@ class HubStore:
                 })
         return output
 
-    def map_coverage(self, configured):
+    def map_coverage(self, configured, stream=None):
         with self.connect() as db:
             rows = db.execute("""
                 SELECT area, kind, COUNT(*) AS received,
                        SUM(decision = 'verified' AND expires_at > ?) AS current,
                        SUM(decision = 'pending' AND expires_at > ?) AS pending
                 FROM evidence WHERE (kind <> 'community' OR privacy IS NOT NULL)
-                    AND decision IN ('pending', 'verified')
+                    AND decision IN ('pending', 'verified') AND (? IS NULL OR kind = ?)
                 GROUP BY area, kind
-            """, (now().isoformat(),) * 2)
+            """, (now().isoformat(),) * 2 + (stream, stream))
             areas = {key: {"id": key, **area.model_dump(), "streams": {}} for key, area in configured.items()}
             for row in rows:
                 entry = areas.setdefault(row["area"], {"id": row["area"], "label": row["area"], "streams": {}})
                 entry["streams"][row["kind"]] = {key: row[key] for key in ("received", "current", "pending")}
             return list(areas.values())
 
-    def warning_context(self, identity, stamp):
+    def warning_context(self, identity, stamp, stream=None):
         with self.connect() as db:
             row = db.execute("""
-                SELECT * FROM briefs WHERE id = ? AND privacy_version = ?
-            """, (identity, VERSION)).fetchone()
+                SELECT * FROM briefs WHERE id = ? AND privacy_version = ? AND (? IS NULL OR stream = ?)
+            """, (identity, VERSION, stream, stream)).fetchone()
             if row is None:
                 raise KeyError(identity)
             brief = self._decode(row)
@@ -224,31 +226,41 @@ class HubStore:
                 raise Conflict("A brief procedure has expired. Create a fresh brief.")
             return snapshot
 
-    def dashboard(self):
+    def dashboard(self, stream=None):
+        visible = "(kind <> 'community' OR privacy IS NOT NULL) AND (? IS NULL OR kind = ?)"
+        brief_scope = "privacy_version = ? AND (? IS NULL OR stream = ?)"
+        scope = (stream, stream)
         with self.connect() as db:
+            def recent(kind):
+                if stream and stream != kind:
+                    return []
+                return [self._decode(row) for row in db.execute(
+                    f"SELECT * FROM evidence WHERE {visible} AND kind = ? ORDER BY inserted_at DESC, id DESC LIMIT 50",
+                    (*scope, kind),
+                )]
+
             return {
                 "evidence": [self._decode(row) for row in db.execute(
-                    "SELECT * FROM evidence WHERE kind <> 'community' OR privacy IS NOT NULL "
-                    "ORDER BY inserted_at DESC, id DESC LIMIT 50"
+                    f"SELECT * FROM evidence WHERE {visible} ORDER BY inserted_at DESC, id DESC LIMIT 50", scope
                 )],
-                "health_evidence": [self._decode(row) for row in db.execute(
-                    "SELECT * FROM evidence WHERE kind = 'health' ORDER BY inserted_at DESC, id DESC LIMIT 50"
-                )],
+                "weather_evidence": recent("weather"),
+                "health_evidence": recent("health"),
+                "community_evidence": recent("community"),
                 "briefs": [self._decode(row) for row in db.execute(
-                    "SELECT * FROM briefs WHERE privacy_version = ? ORDER BY created_at DESC, id DESC LIMIT 25",
-                    (VERSION,)
+                    f"SELECT * FROM briefs WHERE {brief_scope} ORDER BY created_at DESC, id DESC LIMIT 25",
+                    (VERSION, *scope),
                 )],
                 "counts": [dict(row) for row in db.execute(
-                    "SELECT kind, decision, COUNT(*) AS count FROM evidence "
-                    "WHERE kind <> 'community' OR privacy IS NOT NULL GROUP BY kind, decision"
+                    f"SELECT kind, decision, COUNT(*) AS count FROM evidence WHERE {visible} GROUP BY kind, decision",
+                    scope,
                 )],
-                "reviews": [dict(row) for row in db.execute("""
+                "reviews": [dict(row) for row in db.execute(f"""
                     SELECT id, target_kind, target_id, decision, reviewer, created_at FROM reviews
                     WHERE (target_kind = 'evidence' AND target_id IN (
-                        SELECT id FROM evidence WHERE kind <> 'community' OR privacy IS NOT NULL
-                    )) OR (target_kind = 'brief' AND target_id IN (SELECT id FROM briefs WHERE privacy_version = ?))
+                        SELECT id FROM evidence WHERE {visible}
+                    )) OR (target_kind = 'brief' AND target_id IN (SELECT id FROM briefs WHERE {brief_scope}))
                     ORDER BY id DESC LIMIT 50
-                """, (VERSION,))],
+                """, (*scope, VERSION, *scope))],
             }
 
     @staticmethod
