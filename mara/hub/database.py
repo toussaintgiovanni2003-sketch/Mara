@@ -148,6 +148,14 @@ class HubStore:
                        (identity, now().isoformat(), packed(payload), VERSION))
             return self._decode(db.execute("SELECT * FROM briefs WHERE id = ?", (identity,)).fetchone())
 
+    def get_evidence(self, identity):
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT * FROM evidence WHERE id = ? AND (kind <> 'community' OR privacy IS NOT NULL)",
+                (identity,),
+            ).fetchone()
+            return self._decode(row) if row is not None else None
+
     def surveillance_rows(self, area, kind, limit):
         with self.connect() as db:
             rows = db.execute("""

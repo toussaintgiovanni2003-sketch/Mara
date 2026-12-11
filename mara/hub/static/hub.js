@@ -1,6 +1,18 @@
 const byId = id => document.getElementById(id);
 let token = "";
 let busy = false;
+let latestEvidence = [];
+const streamLabels = {weather: "Weather", health: "Aggregate health", community: "Community"};
+const stateLabels = {
+  pending: "Pending review", verified: "Verified", rejected: "Rejected", withdrawn: "Withdrawn",
+  no_record: "No record", stale_or_expired: "Stale or expired", approved_for_planning: "Approved for planning",
+  review_signal: "Review signal", below_exercise_threshold: "Below exercise threshold", insufficient_data: "Insufficient data",
+};
+const labelFor = value => stateLabels[value] ?? String(value).replaceAll("_", " ");
+const formatTime = value => value ? new Date(value).toLocaleString("en-TT", {
+  timeZone: "UTC", timeZoneName: "short", year: "numeric", month: "short", day: "numeric",
+  hour: "2-digit", minute: "2-digit",
+}) : "Unknown";
 
 function node(tag, text, className) {
   const result = document.createElement(tag);
@@ -67,48 +79,102 @@ function reviewForm(path, identity, positive, positiveLabel, canReject = true) {
 
 function summarize(data) {
   if (data.kind === "weather") {
-    return [data.report_type, data.metric, data.value, "Valid " + data.valid_at].join(" · ");
+    const reading = data.metric === "air_temperature_c" ? data.value + " °C"
+      : data.value + " mm" + (data.accumulation_minutes ? " in " + data.accumulation_minutes + " min" : "");
+    return reading + " · " + data.report_type + " · Valid " + formatTime(data.valid_at);
   }
   if (data.kind === "health") {
-    return [data.indicator, data.reporting_period, data.state, data.count ?? "Count unavailable"].join(" · ");
+    return labelFor(data.indicator) + " · " + data.reporting_period + " · " +
+      (data.count == null ? labelFor(data.state) + " count" : data.count + " reported symptom encounters") +
+      (data.encounters ? " / " + data.encounters + " eligible encounters" : "");
   }
-  return (data.reported_status ? data.reported_status + " · " : "") + data.text;
+  return (data.reported_status ? labelFor(data.reported_status) + " · " : "") + data.text;
 }
 
-function evidenceCard(item) {
+function badge(value) {
+  const tag = node("span", labelFor(value), "badge");
+  tag.dataset.state = value;
+  return tag;
+}
+
+function evidenceCard(item, interactive = true) {
   const payload = item.payload;
   const article = node("article", "", "card");
-  article.append(
-    node("h3", item.kind + " · " + item.area),
-    node("p", item.source + " · " + item.hazard + " · " + item.decision, "meta"),
-    node("p", summarize(payload)),
+  const heading = node("div", "", "card-heading");
+  heading.append(node("h3", streamLabels[item.kind] + " · " + item.area), badge(item.decision));
+  article.append(heading, node("p", item.source + " · " + item.hazard, "meta"), node("p", summarize(payload)));
+  if (payload.reporting_sites != null) {
+    article.append(node("p", "Reporting coverage: " + payload.reporting_sites + " of " + payload.expected_sites + " sites", "meta"));
+  }
+  const details = node("details", "");
+  details.open = !interactive;
+  details.append(
+    node("summary", "Source and provenance"),
     node("p", "Record " + item.id + " · Provider reference " + item.external_id, "meta"),
-    node("p", "Observed " + (payload.observed_at ?? "unknown") + " · Expires " + payload.expires_at, "meta"),
+    node("p", "Observed " + formatTime(payload.observed_at) + " · Expires " + formatTime(payload.expires_at), "meta"),
   );
   if (item.privacy) {
-    article.append(node("p", "Community privacy · " + item.privacy.mode +
-      (item.privacy.flags.length ? " · " + item.privacy.flags.join(", ") : ""), "meta"));
+    details.append(node("p", "Community privacy · " + labelFor(item.privacy.mode) +
+      (item.privacy.flags.length ? " · " + item.privacy.flags.map(labelFor).join(", ") : ""), "meta"));
   }
-  if (item.decision === "pending") {
+  article.append(details);
+  if (interactive && item.decision === "pending") {
     article.append(reviewForm("/api/evidence/" + item.id + "/review", item.id, "verified", "Verify source"));
-  } else if (item.decision === "verified") {
+  } else if (interactive && item.decision === "verified") {
     article.append(reviewForm("/api/evidence/" + item.id + "/review", item.id, "withdrawn", "Withdraw evidence", false));
   }
   return article;
 }
 
+function renderEvidence() {
+  const type = byId("evidence-type").value;
+  const state = byId("evidence-state").value;
+  const query = byId("evidence-search").value.trim().toLowerCase();
+  const rows = latestEvidence.filter(item => (!type || item.kind === type) && (!state || item.decision === state) &&
+    (!query || [item.area, item.source, item.id].some(value => value.toLowerCase().includes(query))));
+  byId("evidence-count").textContent = "Showing " + rows.length + " of " + latestEvidence.length + " recent records";
+  byId("evidence").replaceChildren(...(rows.length ? rows.map(item => evidenceCard(item))
+    : [node("p", "No matching records.", "empty")]));
+}
+
+function evidenceLinks(ids) {
+  const row = node("div", "", "row");
+  for (const id of ids) {
+    const link = node("button", "View " + id.slice(0, 8), "secondary reference");
+    link.type = "button";
+    link.setAttribute("aria-label", "View evidence " + id);
+    link.addEventListener("click", async () => {
+      link.disabled = true;
+      try {
+        const record = await request("/api/evidence/" + encodeURIComponent(id));
+        byId("dialog-evidence").replaceChildren(evidenceCard(record, false));
+        if (!byId("evidence-dialog").open) byId("evidence-dialog").showModal();
+      } catch (error) {
+        byId("notice").textContent = error.message || "Could not load evidence.";
+      } finally {
+        link.disabled = false;
+      }
+    });
+    row.append(link);
+  }
+  return row;
+}
+
 function briefCard(item) {
   const draft = item.payload;
   const article = node("article", "", "card");
-  article.append(node("h3", draft.area + " · " + draft.hazard),
-    node("p", item.decision + " · " + draft.method, "meta"));
+  const heading = node("div", "", "card-heading");
+  heading.append(node("h3", draft.area + " · " + draft.hazard), badge(item.decision));
+  article.append(heading, node("p", labelFor(draft.method) + " · " + formatTime(item.created_at), "meta"));
   const list = node("ul", "");
   for (const suggestion of draft.suggestions) {
-    list.append(node("li", suggestion.action.replaceAll("_", " ") + " · " +
-      (suggestion.origin === "local-model" ? "AI draft · " : suggestion.origin === "rules" ? "Rules · " : "") +
-      suggestion.rationale +
-      " · Evidence " + suggestion.evidence_ids.join(", ") +
-      (suggestion.procedure_id ? " · Procedure " + suggestion.procedure_id : "")));
+    const task = node("li", "");
+    task.append(node("strong", labelFor(suggestion.action) + " · " +
+      (suggestion.origin === "local-model" ? "AI draft" : "Rules")),
+      node("p", suggestion.rationale));
+    if (suggestion.procedure_id) task.append(node("p", "Procedure " + suggestion.procedure_id, "meta"));
+    task.append(evidenceLinks(suggestion.evidence_ids));
+    list.append(task);
   }
   article.append(draft.suggestions.length ? list : node("p", "No recommendation from current verified evidence."));
   const details = node("details", "");
@@ -138,16 +204,25 @@ function briefCard(item) {
 
 async function refresh() {
   const data = await request("/api/dashboard");
-  const metrics = data.counts.map(row => {
-    const metric = node("div", "", "metric");
-    metric.append(node("strong", row.count), node("span", row.kind + " · " + row.decision));
+  const metrics = Object.entries(streamLabels).map(([kind, name]) => {
+    const rows = data.counts.filter(row => row.kind === kind);
+    const metric = node("article", "", "metric");
+    metric.append(node("h3", name), node("strong", rows.reduce((sum, row) => sum + row.count, 0)),
+      node("span", (rows.find(row => row.decision === "pending")?.count ?? 0) + " pending review · " +
+        (rows.find(row => row.decision === "verified")?.count ?? 0) + " verified", "meta"));
     return metric;
   });
-  byId("counts").replaceChildren(...(metrics.length ? metrics : [node("p", "No records received.")]));
-  byId("evidence").replaceChildren(...(data.evidence.length ? data.evidence.map(evidenceCard) : [node("p", "No evidence yet.")]));
+  byId("counts").replaceChildren(...metrics);
+  latestEvidence = data.evidence;
+  renderEvidence();
+  byId("known-areas").replaceChildren(...[...new Set(data.evidence.map(item => item.area))].sort().map(area => {
+    const option = node("option", "");
+    option.value = area;
+    return option;
+  }));
   byId("briefs").replaceChildren(...(data.briefs.length ? data.briefs.map(briefCard) : [node("p", "No briefs yet.")]));
   byId("reviews").replaceChildren(...data.reviews.map(review => node("p",
-    review.created_at + " · " + review.reviewer + " · " + review.target_id + " · " + review.decision, "meta")));
+    formatTime(review.created_at) + " · " + review.reviewer + " · " + review.target_id + " · " + review.decision, "meta")));
   const model = await request("/api/model");
   const status = {
     installed: model.model + " installed locally · draft results identify the actual method used.",
@@ -158,6 +233,9 @@ async function refresh() {
   byId("model-status").textContent = status[model.state];
   await refreshWatch();
   byId("workspace").hidden = false;
+  byId("refresh").hidden = false;
+  byId("access").hidden = true;
+  renderView();
 }
 
 byId("access").addEventListener("submit", event => {
@@ -168,6 +246,20 @@ byId("access").addEventListener("submit", event => {
   byId("workspace").hidden = true;
   void run(async () => {}, event.submitter);
 });
+function renderView() {
+  const views = [...document.querySelectorAll("[data-view]")];
+  const active = views.find(view => "#" + view.id === location.hash) || views[0];
+  for (const view of views) view.hidden = view !== active;
+  for (const link of document.querySelectorAll(".nav a")) {
+    if (link.hash === "#" + active.id) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+}
+window.addEventListener("hashchange", renderView);
+byId("evidence-filter").addEventListener("input", renderEvidence);
+byId("evidence-filter").addEventListener("submit", event => event.preventDefault());
+byId("evidence-filter").addEventListener("reset", () => requestAnimationFrame(renderEvidence));
+
 byId("refresh").addEventListener("click", event => void run(async () => {}, event.currentTarget));
 byId("draft").addEventListener("submit", event => {
   event.preventDefault();
@@ -213,9 +305,14 @@ byId("add-option").addEventListener("click", () => {
 
 async function refreshWatch() {
   const rows = await request("/api/watch");
-  byId("watch").replaceChildren(...rows.map(row => node("p",
-    row.source + " · " + row.state.replaceAll("_", " ") + (row.last_ingested_at ? " · " + row.last_ingested_at : ""),
-    "meta")));
+  byId("watch").replaceChildren(...rows.map(row => {
+    const line = node("div", "", "watch-row");
+    const item = node("div", "");
+    item.append(node("strong", row.source), node("p",
+      row.last_ingested_at ? "Last received " + formatTime(row.last_ingested_at) : "No recorded update", "meta"));
+    line.append(item, badge(row.state));
+    return line;
+  }));
 }
 
 setInterval(() => {
@@ -230,22 +327,48 @@ byId("surveillance").addEventListener("submit", event => {
   const area = new FormData(event.currentTarget).get("area").trim();
   void run(async () => {
     const data = await request("/api/surveillance/" + encodeURIComponent(area));
-    const results = [node("p", data.area + " · " + data.as_of, "meta")];
-    if (data.limited_history) results.push(node("p", "Health history limit reached. Threshold evaluation withheld."));
-    if (data.weather_window_limited) results.push(node("p", "Weather checks use the 150 most recent records."));
-    for (const issue of data.issues) {
-      results.push(node("p", issue.source + " · " + issue.issues.join(", ").replaceAll("_", " ") +
-        " · Evidence " + issue.evidence_ids.join(", "), "meta"));
-    }
+    const results = [node("p", data.area + " · Checked " + formatTime(data.as_of), "meta")];
+    if (data.limited_history) results.push(node("p", "Health history limit reached. Threshold evaluation withheld.", "empty"));
+    if (data.weather_window_limited) results.push(node("p", "Weather checks use the 150 most recent records.", "meta"));
+    if (data.signals.length) results.push(node("h3", "Symptom signals"));
     for (const signal of data.signals) {
-      results.push(node("p", signal.indicator + " · " + signal.state.replaceAll("_", " ") +
-        " · " + signal.rule_version));
-      results.push(node("p", signal.reason ? signal.reason.replaceAll("_", " ")
-        : "Observed " + signal.rate_per_1000 + " per 1,000 · Exercise threshold " +
-          signal.threshold_per_1000 + " · Baseline median " + signal.baseline_per_1000, "meta"));
+      const card = node("article", "", "card signal");
+      const heading = node("div", "", "card-heading");
+      heading.append(node("strong", labelFor(signal.indicator)), badge(signal.state));
+      card.append(heading, node("p", signal.source + " · " + (signal.reporting_period || "No period selected") +
+        " · " + signal.rule_version, "meta"));
+      if (signal.reason) {
+        card.append(node("p", labelFor(signal.reason)));
+      } else {
+        const comparison = node("div", "", "signal-comparison");
+        for (const [name, value] of [
+          ["Observed rate", signal.rate_per_1000],
+          ["Exercise threshold", signal.threshold_per_1000],
+          ["Baseline median", signal.baseline_per_1000],
+        ]) {
+          const metric = node("div", "", "signal-metric");
+          metric.append(node("strong", value + " per 1,000"), node("span", name, "meta"));
+          comparison.append(metric);
+        }
+        card.append(comparison);
+      }
+      if (signal.evidence_ids?.length) card.append(evidenceLinks(signal.evidence_ids));
+      results.push(card);
+    }
+    if (data.issues.length) results.push(node("h3", "Data-quality findings"));
+    for (const issue of data.issues) {
+      const card = node("article", "", "card finding");
+      card.append(node("strong", issue.issues.map(labelFor).join(" · ")), node("p", issue.source, "meta"));
+      if (issue.range) {
+        const unit = issue.metric === "air_temperature_c" ? " °C" : " mm in 60 min";
+        card.append(node("p", "Reported values " + issue.range.join(" to ") + unit +
+          " · Exercise tolerance " + issue.exercise_tolerance + unit, "meta"));
+      }
+      card.append(evidenceLinks(issue.evidence_ids));
+      results.push(card);
     }
     if (!data.issues.length && !data.signals.length) {
-      results.push(node("p", "No quality flags or configured symptom rules for this area.", "meta"));
+      results.push(node("p", "No quality flags or configured symptom rules for this area.", "empty"));
     }
     byId("quality-results").replaceChildren(...results);
   }, event.submitter);

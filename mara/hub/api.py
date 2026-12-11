@@ -149,6 +149,13 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
     def dashboard():
         return store.dashboard()
 
+    @app.get("/api/evidence/{identity}", dependencies=[Depends(reviewer)])
+    def read_evidence(identity: Key):
+        row = store.get_evidence(identity)
+        if row is None:
+            raise HTTPException(404, "Evidence not found")
+        return row
+
     @app.get("/api/surveillance/{area}", dependencies=[Depends(reviewer)])
     def surveillance(area: Key):
         rules = [rule for rule in runtime["config"].syndrome_rules if rule.area == area]

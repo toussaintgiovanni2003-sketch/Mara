@@ -8,49 +8,82 @@
   <script defer src="/static/hub.js"></script>
 </head>
 <body>
-  <header><div class="shell"><strong>Coordination hub</strong><span>CHIP · CHIA · MaRa</span></div></header>
+  <header class="masthead"><div class="shell masthead-content">
+    <a class="brand" href="#overview"><span class="brand-mark" aria-hidden="true">+</span> Coordination hub</a>
+    <span>CHIP · CHIA · MaRa</span>
+  </div></header>
   <main class="shell">
-    <h1>Evidence and decisions</h1>
-    <p class="intro">Verify incoming information and review a planning brief. This hub has no live warning or dispatch controls.</p>
-    <form id="access" class="access">
+    <div class="page-title">
+      <div><h1>Evidence and decisions</h1><p class="intro">Disaster risk management workspace · Planning and review only</p></div>
+      <button id="refresh" class="secondary" type="button" hidden>Refresh workspace</button>
+    </div>
+    <form id="access" class="panel access">
       <div><label for="token">Reviewer token</label><input id="token" type="password" autocomplete="off" required></div>
       <button type="submit">Open workspace</button>
     </form>
     <p id="notice" role="status"></p>
-    <section id="workspace" hidden>
-      <div class="heading"><h2>Source coverage</h2><button id="refresh" class="secondary" type="button">Refresh</button></div>
-      <div id="counts" class="metrics"></div>
-      <p class="meta" id="model-status"></p>
-      <details class="panel"><summary>Source watch</summary><div id="watch"></div></details>
-      <section class="panel" id="surveillance-panel">
-        <h2>Data quality and symptom signals</h2>
-        <p class="meta">Exercise thresholds support review. Feed disagreement and symptom counts cannot establish accuracy or a diagnosis.</p>
-        <form id="surveillance" class="form-row">
-          <div><label for="quality-area">Surveillance area code</label><input id="quality-area" name="area" required maxlength="96" placeholder="e.g. example-district"></div>
-          <button class="secondary" type="submit">Check area</button>
-        </form>
-        <div id="quality-results"></div>
+    <div id="workspace" hidden>
+      <nav aria-label="Workspace sections" class="nav">
+        <a href="#overview" aria-current="page">Overview</a>
+        <a href="#evidence-view">Evidence</a>
+        <a href="#surveillance-view">Surveillance</a>
+        <a href="#brief-view">Planning briefs</a>
+      </nav>
+      <section id="overview" data-view>
+        <div class="heading"><h2>Source coverage</h2><p id="model-status" class="meta"></p></div>
+        <div id="counts" class="metrics"></div>
+        <section class="panel">
+          <h2>Source watch</h2>
+          <p class="meta">Last received records by registered source. A missing record leaves conditions unknown.</p>
+          <div id="watch"></div>
+        </section>
+        <details class="panel history"><summary>Recent review history</summary><div id="reviews"></div></details>
       </section>
-      <form id="draft" class="panel">
-        <h2>New planning brief</h2>
-        <div class="form-row">
-          <div><label for="area">Area code</label><input id="area" name="area" required maxlength="96" placeholder="e.g. example-district"></div>
-          <div><label for="hazard">Hazard</label><select id="hazard" name="hazard"><option>flood</option><option>heat</option><option>dengue</option><option>communications</option><option>other</option></select></div>
-          <button type="submit">Create draft</button>
-        </div>
-        <details id="option-editor">
-          <summary>Compare resource options</summary>
-          <p class="meta">Record requirements and cite verified evidence IDs from the incoming cards. Unknowns stay visible.</p>
-          <div id="option-fields"></div>
-          <button id="add-option" class="secondary" type="button">Add option</button>
-        </details>
-      </form>
-      <div class="columns">
-        <section><h2>Incoming evidence</h2><div id="evidence"></div></section>
-        <section><h2>Planning briefs</h2><div id="briefs"></div></section>
-      </div>
-      <details class="panel"><summary>Recent review history</summary><div id="reviews"></div></details>
-    </section>
+      <section id="evidence-view" data-view hidden>
+        <div class="heading"><h2>Incoming evidence</h2><p class="meta" id="evidence-count" role="status"></p></div>
+        <form id="evidence-filter" class="panel form-row" role="search" aria-label="Filter evidence">
+          <div><label for="evidence-type">Stream</label><select id="evidence-type"><option value="">All streams</option><option value="weather">Weather</option><option value="health">Aggregate health</option><option value="community">Community</option></select></div>
+          <div><label for="evidence-state">Review state</label><select id="evidence-state"><option value="">Any state</option><option value="pending">Pending review</option><option value="verified">Verified</option><option value="rejected">Rejected</option><option value="withdrawn">Withdrawn</option></select></div>
+          <div class="grow"><label for="evidence-search">Search by area, source, or record ID</label><input id="evidence-search" type="search"></div>
+          <button class="secondary" type="reset">Clear filters</button>
+        </form>
+        <div id="evidence" class="card-grid"></div>
+      </section>
+      <section id="surveillance-view" data-view hidden>
+        <section class="panel" id="surveillance-panel">
+          <h2>Data quality and symptom signals</h2>
+          <p class="meta">Exercise thresholds support review. Feed disagreement and symptom counts cannot establish accuracy or a diagnosis.</p>
+          <form id="surveillance" class="form-row">
+            <div><label for="quality-area">Surveillance area code</label><input id="quality-area" name="area" required maxlength="96" placeholder="e.g. example-district" list="known-areas"></div>
+            <button class="secondary" type="submit">Check area</button>
+          </form>
+          <div id="quality-results"></div>
+        </section>
+      </section>
+      <section id="brief-view" data-view hidden>
+        <form id="draft" class="panel">
+          <h2>New planning brief</h2>
+          <div class="form-row">
+            <div><label for="area">Area code</label><input id="area" name="area" required maxlength="96" placeholder="e.g. example-district" list="known-areas"></div>
+            <div><label for="hazard">Hazard</label><select id="hazard" name="hazard"><option>flood</option><option>heat</option><option>dengue</option><option>communications</option><option>other</option></select></div>
+            <button type="submit">Create draft</button>
+          </div>
+          <details id="option-editor">
+            <summary>Compare resource options</summary>
+            <p class="meta">Record requirements and cite verified evidence IDs from the incoming cards. Unknowns stay visible.</p>
+            <div id="option-fields"></div>
+            <button id="add-option" class="secondary" type="button">Add option</button>
+          </details>
+        </form>
+        <h2 class="section-title">Planning briefs</h2>
+        <div id="briefs" class="card-grid"></div>
+      </section>
+      <datalist id="known-areas"></datalist>
+      <dialog id="evidence-dialog" aria-labelledby="dialog-title">
+        <form method="dialog" class="heading"><h2 id="dialog-title">Evidence details</h2><button class="secondary">Close</button></form>
+        <div id="dialog-evidence"></div>
+      </dialog>
+    </div>
   </main>
 </body>
 </html>
