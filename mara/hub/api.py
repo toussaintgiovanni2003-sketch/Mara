@@ -29,7 +29,7 @@ class Source(StrictShape):
 
 class MapArea(StrictShape):
     label: Key
-    latitude: Annotated[float, Field(ge=10.12, le=11.45)]
+    latitude: Annotated[float, Field(ge=9.99, le=11.45)]
     longitude: Annotated[float, Field(ge=-62.05, le=-60.28)]
 
 
