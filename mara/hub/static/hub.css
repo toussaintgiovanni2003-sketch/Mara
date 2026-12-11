@@ -143,3 +143,6 @@ dialog .heading { margin-bottom: 9px; align-items: center; }
 .bar-line meter { width: 100%; accent-color: #21694b; }
 .bar-line:nth-child(2) meter { accent-color: #2f6081; }
 @media (max-width: 760px) { .overview-grid,.incident-layout,.chart-layout { grid-template-columns: 1fr; } }
+.streams { position: relative; }
+.streams::after { position: absolute; top: calc(100% + 13px); left: 16.5%; right: 16.5%; border-top: 2px solid #267753; content: ""; }
+.streams a:first-child::after,.streams a:last-child::after { height: 13px; }
