@@ -150,9 +150,11 @@ class HubStore:
             if row["decision"] != prior:
                 raise Conflict("This review transition is no longer available")
             if kind == "evidence" and decision == "verified":
-                if row["kind"] != "health" and row["expires_at"] <= stamp:
+                payload = json.loads(row["payload"])
+                if (row["kind"] != "health" and payload.get("report_type") != "historical_estimate"
+                        and row["expires_at"] <= stamp):
                     raise Conflict("Expired evidence cannot be verified for current planning")
-                observed = json.loads(row["payload"])["observed_at"]
+                observed = payload["observed_at"]
                 if observed and datetime.fromisoformat(observed) > datetime.fromisoformat(stamp):
                     raise Conflict("Future source timestamp needs correction")
             if kind == "brief" and decision == "approved_for_planning":
@@ -205,6 +207,7 @@ class HubStore:
                 SELECT * FROM evidence
                 WHERE area = ? AND (hazard = ? OR kind = 'health' OR hazard = 'communications')
                   AND decision = 'verified' AND expires_at > ? AND (? IS NULL OR kind = ?)
+                  AND COALESCE(json_extract(payload, '$.report_type'), '') <> 'historical_estimate'
                   AND (kind <> 'community' OR privacy IS NOT NULL)
                 ORDER BY inserted_at DESC, id DESC LIMIT 30
             """, (area, hazard, when.isoformat(), stream, stream))
@@ -225,13 +228,34 @@ class HubStore:
             ).fetchone()
             return self._decode(row) if row is not None else None
 
-    def surveillance_rows(self, area, kind, limit):
+    def surveillance_rows(self, area, kind, limit, *, active_at=None):
+        active_since = active_at.astimezone(UTC).isoformat() if active_at is not None else None
         with self.connect() as db:
             rows = db.execute("""
                 SELECT * FROM evidence WHERE area = ? AND kind = ?
                 AND decision NOT IN ('rejected', 'withdrawn')
+                AND (? IS NULL OR expires_at > ?)
+                AND COALESCE(json_extract(payload, '$.report_type'), '') <> 'historical_estimate'
                 ORDER BY inserted_at DESC, id DESC LIMIT ?
-            """, (area, kind, limit))
+            """, (area, kind, active_since, active_since, limit))
+            return [self._decode(row) for row in rows]
+
+    def activation_rows(self, rule, stamp, limit):
+        cutoff = stamp.astimezone(UTC)
+        horizon = timedelta(minutes=rule.max_age_minutes)
+        with self.connect() as db:
+            rows = db.execute("""
+                SELECT * FROM evidence
+                WHERE area = ? AND source = ? AND kind = 'weather' AND expires_at > ?
+                  AND json_extract(payload, '$.metric') = ?
+                  AND json_extract(payload, '$.report_type') = ?
+                  AND json_extract(payload, '$.accumulation_minutes') IS ?
+                  AND julianday(json_extract(payload, '$.valid_at')) BETWEEN julianday(?) AND julianday(?)
+                  AND julianday(json_extract(payload, '$.observed_at')) BETWEEN julianday(?) AND julianday(?)
+                ORDER BY inserted_at DESC, id DESC LIMIT ?
+            """, (rule.area, rule.source, cutoff.isoformat(), rule.metric, rule.report_type,
+                  rule.window_minutes, (cutoff - horizon).isoformat(), (cutoff + horizon).isoformat(),
+                  (cutoff - horizon).isoformat(), cutoff.isoformat(), limit))
             return [self._decode(row) for row in rows]
 
     def watch(self, sources):
@@ -305,12 +329,14 @@ class HubStore:
         brief_scope = "privacy_version = ? AND (? IS NULL OR stream = ?)"
         scope = (stream, stream)
         with self.connect() as db:
-            def recent(kind):
+            def recent(kind, historical=False):
                 if stream and stream != kind:
                     return []
                 return [self._decode(row) for row in db.execute(
-                    f"SELECT * FROM evidence WHERE {visible} AND kind = ? ORDER BY inserted_at DESC, id DESC LIMIT 50",
-                    (*scope, kind),
+                    f"""SELECT * FROM evidence WHERE {visible} AND kind = ?
+                    AND (COALESCE(json_extract(payload, '$.report_type'), '') = 'historical_estimate') = ?
+                    ORDER BY inserted_at DESC, id DESC LIMIT 50""",
+                    (*scope, kind, historical),
                 )]
 
             return {
@@ -318,6 +344,7 @@ class HubStore:
                     f"SELECT * FROM evidence WHERE {visible} ORDER BY inserted_at DESC, id DESC LIMIT 50", scope
                 )],
                 "weather_evidence": recent("weather"),
+                "historical_rainfall": recent("weather", historical=True),
                 "health_evidence": recent("health"),
                 "community_evidence": recent("community"),
                 "briefs": [self._decode(row) for row in db.execute(

@@ -159,6 +159,9 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
             raise HTTPException(401, "Invalid credentials")
         settings, token = entry
         authorized(authorization, token)
+        if (getattr(evidence, "report_type", None) == "historical_estimate"
+                and evidence.expires_at > now()):
+            raise HTTPException(422, "Historical rainfall must be a completed day")
         if settings.kind != evidence.kind:
             raise HTTPException(403, "Source cannot submit this evidence type")
         if settings.allowed_areas and evidence.area not in settings.allowed_areas:
@@ -289,7 +292,7 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
         stamp = now()
         results = []
         for rule in config.chia_activation_rules:
-            rows = store.surveillance_rows(rule.area, "weather", 151)
+            rows = store.activation_rows(rule, stamp, 151)
             if len(rows) <= 150:
                 matched = rule.match(rows, stamp)
                 if matched:
@@ -333,9 +336,9 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
         if stream == "community":
             raise HTTPException(403, "Climate and health data quality requires the corresponding account")
         rules = [rule for rule in runtime["config"].syndrome_rules if rule.area == area and stream != "weather"]
-        weather = store.surveillance_rows(area, "weather", 151) if stream != "health" else []
-        health = store.surveillance_rows(area, "health", 501) if stream != "weather" else []
         stamp = now()
+        weather = store.surveillance_rows(area, "weather", 151, active_at=stamp) if stream != "health" else []
+        health = store.surveillance_rows(area, "health", 501) if stream != "weather" else []
         limited = len(health) > 500
         issues = quality_report(weather[:150] + health[:500], stamp)
         return {

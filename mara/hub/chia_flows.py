@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from pydantic import Field, model_validator
 
 from .models import Key, StrictShape, Weather
+from .surveillance import weather_value_plausible
 
 Context = Literal["heat", "rainfall", "air_quality"]
 Symptom = Literal["headache", "dizziness", "nausea", "muscle_cramps", "unusual_tiredness",
@@ -82,14 +83,15 @@ class ActivationRule(StrictShape):
         oldest = stamp - timedelta(minutes=self.max_age_minutes)
         candidates = []
         for row in rows:
-            if row["source"] != self.source:
+            if row["source"] != self.source or row["area"] != self.area:
                 continue
             record = Weather.model_validate(row["payload"])
             if (record.metric, record.report_type, record.accumulation_minutes) != (
                 self.metric, self.report_type, self.window_minutes,
             ):
                 continue
-            if oldest <= record.valid_at <= deadline and record.observed_at <= stamp < record.expires_at:
+            if (oldest <= record.valid_at <= deadline and oldest <= record.observed_at <= stamp
+                    and stamp < record.expires_at):
                 candidates.append((record, row))
         if not candidates:
             return None
@@ -97,7 +99,9 @@ class ActivationRule(StrictShape):
         current = sorted(((record, row) for record, row in candidates if record.observed_at == latest),
                          key=lambda pair: pair[0].valid_at)
         # A later unverified revision or conflicting duplicate must not activate a survey.
-        if any(row["decision"] != "verified" for _, row in current):
+        if any(row["decision"] != "verified" or not weather_value_plausible(
+            record.metric, record.value, record.accumulation_minutes
+        ) for record, row in current):
             return None
         values = {}
         for record, _ in current:
