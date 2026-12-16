@@ -84,6 +84,9 @@ function reviewForm(path, identity, positive, positiveLabel, canReject = true) {
 
 function summarize(data) {
   if (data.kind === "weather") {
+    if (data.report_type === "historical_estimate") {
+      return data.value + " mm · Daily gridded estimate · " + data.valid_at.slice(0, 10) + " (UTC)";
+    }
     const reading = data.metric === "pm25_ug_m3" ? data.value + " µg/m³ over " + data.accumulation_minutes + " min"
       : data.metric === "air_temperature_c" ? data.value + " °C"
       : data.value + " mm" + (data.accumulation_minutes ? " in " + data.accumulation_minutes + " min" : "");
@@ -115,6 +118,17 @@ function evidenceCard(item, interactive = true) {
   }
   if (payload.reporting_sites != null) {
     article.append(node("p", "Reporting coverage: " + payload.reporting_sites + " of " + payload.expected_sites + " sites", "meta"));
+  }
+  const attribution = {
+    "open-meteo-cams-global": ["Open-Meteo · Copernicus Atmosphere Monitoring Service",
+      "https://open-meteo.com/en/docs/air-quality-api"],
+    "chirps-v2-daily": ["CHIRPS v2.0 · Climate Hazards Center",
+      "https://www.chc.ucsb.edu/data/chirps"],
+  }[payload.dataset];
+  if (attribution) {
+    const link = node("a", attribution[0], "meta");
+    link.href = attribution[1];
+    article.append(link);
   }
   const details = node("details", "");
   details.open = !interactive;
@@ -574,6 +588,8 @@ async function refresh() {
   });
   byId("counts").replaceChildren(...metrics);
   records = {evidence: data.weather_evidence, community: data.community_evidence};
+  byId("rainfall-archive").hidden = !data.historical_rainfall.length;
+  byId("rainfall-history").replaceChildren(...data.historical_rainfall.map(item => evidenceCard(item)));
   latestHealth = data.health_evidence;
   renderEvidence("evidence");
   renderEvidence("community");

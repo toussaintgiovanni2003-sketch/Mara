@@ -643,3 +643,41 @@ def test_chia_flows_route_signed_replies_and_gate_activation(tmp_path, monkeypat
         assert client.get(path, headers=community).content == b"fictional-image"
     for private in (b"5555555555", b"fictional-secret-token", b"fictional private name"):
         assert private not in database.read_bytes()
+
+
+def test_starter_dataset_archive_and_complete_pm25_windows(client, tmp_path, monkeypatch):
+    from mara.hub import datasets
+
+    stamp = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+    times = [(stamp + timedelta(hours=offset)).replace(tzinfo=None).isoformat(timespec="minutes")
+             for offset in range(-23, 3)]
+    samples = {"utc_offset_seconds": 0, "hourly_units": {"pm2_5": "μg/m³"},
+               "hourly": {"time": times, "pm2_5": [24.0] * 26}}
+    modeled = list(datasets.air_quality_records(samples, "example-district", stamp))
+    assert len(modeled) == 3
+    assert all(record.value == 24 and record.accumulation_minutes == 1440 and
+               record.report_type == "forecast" for record in modeled)
+    samples["hourly"]["pm2_5"][0] = None
+    assert len(list(datasets.air_quality_records(samples, "example-district", stamp))) == 2
+
+    raster = tmp_path / "chirps-v2.0.2024.07.01.tif"
+    raster.touch()
+    from types import SimpleNamespace
+    monkeypatch.setattr(datasets.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(stdout="19.75\n"))
+    archived = datasets.chirps_daily_record(raster, "example-district", 10.65, -61.51, stamp)
+    climate = headers("MARA_CLIMATE_REVIEWER_TOKEN")
+    auth = headers("MARA_WEATHER_TOKEN")
+    path = "/api/ingest/weather-example"
+    data = archived.model_dump(mode="json")
+    result = client.post(path, json=data, headers=auth)
+    assert result.status_code == 201
+    identity = result.json()["id"]
+    assert client.post(path, json=data, headers=auth).status_code == 200
+    assert client.post(f"/api/evidence/{identity}/review", headers=climate,
+                       json={"decision": "verified", "note": "Fictional archive provenance"}).status_code == 200
+    dashboard = client.get("/api/dashboard", headers=climate).json()
+    assert dashboard["weather_evidence"] == []
+    assert dashboard["historical_rainfall"][0]["payload"]["value"] == 19.75
+    assert client.get("/api/dashboard", headers=headers("MARA_HEALTH_REVIEWER_TOKEN")).json()["historical_rainfall"] == []
+    brief = client.post("/api/briefs", headers=climate, json={"area": "example-district", "hazard": "flood"}).json()
+    assert brief["payload"]["evidence"] == []

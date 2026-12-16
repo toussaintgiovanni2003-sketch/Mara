@@ -159,6 +159,9 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
             raise HTTPException(401, "Invalid credentials")
         settings, token = entry
         authorized(authorization, token)
+        if (getattr(evidence, "report_type", None) == "historical_estimate"
+                and evidence.expires_at > now()):
+            raise HTTPException(422, "Historical rainfall must be a completed day")
         if settings.kind != evidence.kind:
             raise HTTPException(403, "Source cannot submit this evidence type")
         if settings.allowed_areas and evidence.area not in settings.allowed_areas:

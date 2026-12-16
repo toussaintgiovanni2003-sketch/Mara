@@ -34,8 +34,9 @@ class Weather(EvidenceBase):
     metric: Literal["air_temperature_c", "rainfall_mm", "pm25_ug_m3"]
     value: Annotated[float, Field(allow_inf_nan=False)]
     valid_at: AwareDatetime
-    report_type: Literal["forecast", "observation"]
+    report_type: Literal["forecast", "observation", "historical_estimate"]
     accumulation_minutes: Annotated[int, Field(strict=True, ge=1, le=1440)] | None = None
+    dataset: Literal["open-meteo-cams-global", "chirps-v2-daily"] | None = None
 
     @model_validator(mode="after")
     def check_metric(self):
@@ -43,6 +44,11 @@ class Weather(EvidenceBase):
             raise ValueError("Rainfall and PM2.5 cannot be negative")
         if self.hazard != {"air_temperature_c": "heat", "rainfall_mm": "flood", "pm25_ug_m3": "other"}[self.metric]:
             raise ValueError("Metric and hazard must agree")
+        if self.report_type == "historical_estimate" and (
+            self.metric != "rainfall_mm" or self.accumulation_minutes != 1440
+            or self.valid_at != self.observed_at or (self.expires_at - self.observed_at).total_seconds() != 86400
+        ):
+            raise ValueError("Historical estimates use a complete daily rainfall interval")
         if self.valid_at >= self.expires_at:
             raise ValueError("Validity time must precede expiry")
         if self.report_type == "observation" and self.valid_at > self.observed_at:

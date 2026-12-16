@@ -10,6 +10,7 @@ from urllib.request import Request, build_opener
 
 from pydantic import TypeAdapter
 
+from .datasets import air_quality_records, chirps_daily_record
 from .health_exports import AggregateProfile, aql_aggregates, fhir_summary
 from .models import Evidence, Weather
 from .network import NoRedirect, no_redirect
@@ -100,20 +101,31 @@ def main():
     clinical.add_argument("--reporting-sites", type=int)
     clinical.add_argument("--expected-sites", type=int)
     weather = commands.add_parser("weather")
-    weather.add_argument("--area", required=True)
-    weather.add_argument("--latitude", type=float, required=True)
-    weather.add_argument("--longitude", type=float, required=True)
+    air = commands.add_parser("air-quality", help="Open-Meteo CAMS global modeled PM2.5")
+    chirps = commands.add_parser("chirps-daily", help="Sample a local CHIRPS v2.0 daily GeoTIFF")
+    chirps.add_argument("path")
+    for command in (weather, air, chirps):
+        command.add_argument("--area", required=True)
+        command.add_argument("--latitude", type=float, required=True)
+        command.add_argument("--longitude", type=float, required=True)
     args = parser.parse_args()
     hub = HubConnector(args.hub, args.source, os.environ[args.token_env])
-    if args.action == "weather":
+    if args.action in {"weather", "air-quality", "chirps-daily"}:
         if not -90 <= args.latitude <= 90 or not -180 <= args.longitude <= 180:
             parser.error("Invalid latitude or longitude")
-        query = urlencode({
-            "latitude": args.latitude, "longitude": args.longitude, "timezone": "GMT",
-            "hourly": "temperature_2m,precipitation", "forecast_days": 2,
-        })
-        data = load_json("https://api.open-meteo.com/v1/forecast?" + query)
-        records = list(open_meteo_records(data, args.area, datetime.now(UTC)))
+        issue = datetime.now(UTC)
+        coordinates = {"latitude": args.latitude, "longitude": args.longitude, "timezone": "GMT"}
+        if args.action == "weather":
+            query = urlencode(coordinates | {"hourly": "temperature_2m,precipitation", "forecast_days": 2})
+            data = load_json("https://api.open-meteo.com/v1/forecast?" + query)
+            records = list(open_meteo_records(data, args.area, issue))
+        elif args.action == "air-quality":
+            query = urlencode(coordinates | {"hourly": "pm2_5", "domains": "cams_global",
+                                             "forecast_days": 2, "past_days": 2})
+            data = load_json("https://air-quality-api.open-meteo.com/v1/air-quality?" + query)
+            records = list(air_quality_records(data, args.area, issue))
+        else:
+            records = [chirps_daily_record(args.path, args.area, args.latitude, args.longitude, issue)]
     elif args.action == "feed":
         records = BATCH.validate_python(load_approved_feed(args.url, args.feed_token_env))
     else:
@@ -136,6 +148,8 @@ def main():
                 records = aql_aggregates(aggregate, profile)
         else:
             records = BATCH.validate_json(body)
+    if args.action == "air-quality" and not records:
+        parser.exit(1, "No complete records available for this area and time window.\n")
     if len(records) > 200:
         parser.error("At most 200 records per run")
     for record in records:
