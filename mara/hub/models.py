@@ -31,7 +31,7 @@ class EvidenceBase(StrictShape):
 
 class Weather(EvidenceBase):
     kind: Literal["weather"]
-    metric: Literal["air_temperature_c", "rainfall_mm"]
+    metric: Literal["air_temperature_c", "rainfall_mm", "pm25_ug_m3"]
     value: Annotated[float, Field(allow_inf_nan=False)]
     valid_at: AwareDatetime
     report_type: Literal["forecast", "observation"]
@@ -39,16 +39,18 @@ class Weather(EvidenceBase):
 
     @model_validator(mode="after")
     def check_metric(self):
-        if self.metric == "rainfall_mm" and self.value < 0:
-            raise ValueError("Rainfall cannot be negative")
-        if self.hazard != ("heat" if self.metric == "air_temperature_c" else "flood"):
+        if self.metric != "air_temperature_c" and self.value < 0:
+            raise ValueError("Rainfall and PM2.5 cannot be negative")
+        if self.hazard != {"air_temperature_c": "heat", "rainfall_mm": "flood", "pm25_ug_m3": "other"}[self.metric]:
             raise ValueError("Metric and hazard must agree")
         if self.valid_at >= self.expires_at:
             raise ValueError("Validity time must precede expiry")
         if self.report_type == "observation" and self.valid_at > self.observed_at:
             raise ValueError("Observation valid time cannot follow its observation time")
         if self.metric == "air_temperature_c" and self.accumulation_minutes is not None:
-            raise ValueError("Accumulation interval only applies to rainfall")
+            raise ValueError("Window applies to rainfall and PM2.5")
+        if self.metric == "pm25_ug_m3" and self.accumulation_minutes is None:
+            raise ValueError("PM2.5 needs an averaging window")
         return self
 
 

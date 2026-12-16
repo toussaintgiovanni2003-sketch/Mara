@@ -12,13 +12,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import Field, TypeAdapter
 from starlette.concurrency import run_in_threadpool
 
-from .database import Conflict, HubStore, now
+from .chia_flows import ActivationRule, SymptomAnswers
+from .database import Conflict, HubStore, now, packed
 from .models import BriefRequest, Community, DraftReview, Evidence, FollowUp, Key, Kind, Procedure, Review, StrictShape
 from .planner import assess_options, ollama_status, plan, retrieve
 from .privacy import VERSION, aliases, local_privacy_flags, minimize
 from .surveillance import SyndromeRule, calibration_pairs, quality_report, screen
 
-from .whatsapp import MAX_EVENT_BYTES, WhatsAppConfig, reports
+from .whatsapp import MAX_EVENT_BYTES, WhatsAppConfig, fetch_photo, reports
 
 STATIC = Path(__file__).parent / "static"
 
@@ -53,6 +54,7 @@ class Config(StrictShape):
     map_areas: dict[Key, MapArea] = Field(default_factory=dict)
     syndrome_rules: list[SyndromeRule] = Field(default_factory=list)
     whatsapp: WhatsAppConfig | None = None
+    chia_activation_rules: list[ActivationRule] = Field(default_factory=list, max_length=100)
     model: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_.:/-]{1,96}$")] | None = None
 
 
@@ -84,6 +86,10 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
             verify_token = os.environ[whatsapp.verify_token_env]
             runtime.update(webhook_secret=webhook_secret, verify_token=verify_token)
             secrets.extend((webhook_secret, verify_token))
+            if whatsapp.media_token_env:
+                media_token = os.environ[whatsapp.media_token_env]
+                runtime["media_token"] = media_token
+                secrets.append(media_token)
         if any(len(value) < 32 or not value.isascii() for value in secrets) or len(set(secrets)) != len(secrets):
             raise ValueError("Use distinct ASCII tokens of at least 32 characters for each reviewer and source")
         procedures = TypeAdapter(list[Procedure]).validate_json(selected.procedure_file.read_bytes())
@@ -96,6 +102,10 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
             entry = selected.sources.get(rule.source)
             if entry is None or entry.kind != "health":
                 raise ValueError("A syndrome rule must name a registered aggregate health source")
+        for rule in selected.chia_activation_rules:
+            source = selected.sources.get(rule.source)
+            if source is None or source.kind != "weather" or (source.allowed_areas and rule.area not in source.allowed_areas):
+                raise ValueError("CHIA activation rules require a registered weather source approved for the area")
         store.initialize()
         yield
 
@@ -114,7 +124,7 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+            "default-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
         )
         return response
 
@@ -157,7 +167,7 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
         response.status_code = 201 if created else 200
         return {"id": row["id"], "decision": row["decision"], "replay": not created}
 
-    def save_evidence(source, evidence, *, inspect_text=True):
+    def save_evidence(source, evidence, *, inspect_text=True, flow_metadata=None):
         privacy = None
         digest = None
         if isinstance(evidence, Community):
@@ -166,6 +176,11 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
             original = evidence.text
             evidence, flags = minimize(evidence, identity)
             privacy = {"version": VERSION, "flags": flags, "mode": "rules"}
+            if flow_metadata:
+                privacy["flow"] = flow_metadata
+                # Bind the controlled Flow metadata to the signed message replay fingerprint.
+                digest = hmac.digest(runtime["privacy_key"].encode(),
+                                     (digest + packed(flow_metadata)).encode(), "sha256").hex()
             if config.privacy_model_enabled and inspect_text:
                 try:
                     model_flags = local_privacy_flags(config.model, original)
@@ -207,12 +222,18 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
             raise HTTPException(403, "Invalid webhook signature")
         areas = runtime["config"].sources[config.source].allowed_areas
         try:
-            records = list(reports(body, config.phone_number_id, areas, now()))
+            records = list(reports(body, config.phone_number_id, areas, now(), config.flows_pilot_enabled))
         except (ValueError, RecursionError) as error:
             raise HTTPException(400, "Invalid webhook event") from error
         stored = 0
-        for record in records:
-            _, created = await run_in_threadpool(save_evidence, config.source, record, inspect_text=False)
+        for record, metadata, observed in records:
+            if isinstance(record, SymptomAnswers):
+                reference = hmac.digest(runtime["privacy_key"].encode(),
+                                        f"chia:{config.source}:{metadata}".encode(), "sha256").hex()
+                created = await run_in_threadpool(store.add_chia_checkin, reference, observed, record)
+            else:
+                _, created = await run_in_threadpool(save_evidence, config.source, record,
+                                                     inspect_text=False, flow_metadata=metadata)
             stored += created
         return {"accepted": stored}
 
@@ -231,6 +252,49 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
             "account": {"name": account[0], "stream": account[1]},
             "whatsapp_configured": account[1] in (None, "community") and runtime["config"].whatsapp is not None,
         }
+
+    @app.get("/api/evidence/{identity}/whatsapp-photo")
+    def whatsapp_photo(identity: Key, account: Account):
+        if account[1] not in (None, "community"):
+            raise HTTPException(403, "Community review role required")
+        config = runtime["config"].whatsapp
+        token = runtime.get("media_token")
+        if not config or not config.flows_pilot_enabled or not token:
+            raise HTTPException(404, "Photo retrieval is disabled")
+        row = store.get_evidence(identity)
+        if row is None or row["kind"] != "community" or row["source"] != config.source:
+            raise HTTPException(404, "Report not found")
+        media_id = row["privacy"].get("flow", {}).get("media_id")
+        if not media_id:
+            raise HTTPException(404, "Report has no WhatsApp photo")
+        try:
+            body, mime = fetch_photo(media_id, config.phone_number_id, token)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            raise HTTPException(502, "WhatsApp photo unavailable") from None
+        return Response(body, media_type=mime)
+
+    @app.get("/api/chia/symptom-summary")
+    def chia_symptom_summary(account: Account):
+        if account[1] not in (None, "health"):
+            raise HTTPException(403, "Health review role required")
+        return {"exercise_only": True, "days": store.chia_summary(now())}
+
+    @app.get("/api/chia/activations")
+    def chia_activations(account: Account):
+        if account[1] not in (None, "weather"):
+            raise HTTPException(403, "Climate review role required")
+        config = runtime["config"]
+        if not config.whatsapp or not config.whatsapp.flows_pilot_enabled:
+            return {"exercise_only": True, "ready": []}
+        stamp = now()
+        results = []
+        for rule in config.chia_activation_rules:
+            rows = store.surveillance_rows(rule.area, "weather", 151)
+            if len(rows) <= 150:
+                matched = rule.match(rows, stamp)
+                if matched:
+                    results.append(matched)
+        return {"exercise_only": True, "ready": results}
 
     @app.get("/api/coordination")
     def coordination(account: Account):

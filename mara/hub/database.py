@@ -1,7 +1,8 @@
 import json
 import sqlite3
+from collections import Counter, defaultdict
 from contextlib import closing, contextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -11,6 +12,8 @@ from .models import Evidence
 from .privacy import VERSION
 
 EVIDENCE = TypeAdapter(Evidence)
+LOCAL_TIME = timezone(timedelta(hours=-4), "AST")
+MINIMUM_CHIA_CELL = 11
 
 
 def now():
@@ -49,6 +52,10 @@ class HubStore:
                 CREATE TABLE IF NOT EXISTS briefs (
                     id TEXT PRIMARY KEY, created_at TEXT NOT NULL, payload TEXT NOT NULL,
                     decision TEXT NOT NULL DEFAULT 'pending'
+                );
+                CREATE TABLE IF NOT EXISTS chia_checkins (
+                    reference TEXT PRIMARY KEY, day TEXT NOT NULL, area TEXT NOT NULL,
+                    questionnaire TEXT NOT NULL, answers TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS reviews (
                     id INTEGER PRIMARY KEY, target_kind TEXT NOT NULL, target_id TEXT NOT NULL,
@@ -89,6 +96,43 @@ class HubStore:
             if not same:
                 raise Conflict("Source reused an ID for different evidence")
             return self._decode(row), result.rowcount == 1
+
+    def add_chia_checkin(self, reference, observed, answers):
+        day = observed.astimezone(LOCAL_TIME).date().isoformat()
+        payload = answers.model_dump(mode="json", exclude={"area", "questionnaire"})
+        with self.connect() as db:
+            cutoff = (now().astimezone(LOCAL_TIME).date() - timedelta(days=30)).isoformat()
+            db.execute("DELETE FROM chia_checkins WHERE day < ?", (cutoff,))
+            return db.execute("""
+                INSERT INTO chia_checkins(reference, day, area, questionnaire, answers)
+                VALUES (?, ?, ?, ?, ?) ON CONFLICT(reference) DO NOTHING
+            """, (reference, day, answers.area, answers.questionnaire, packed(payload))).rowcount == 1
+
+    def chia_summary(self, stamp):
+        groups = defaultdict(list)
+        # Finalize a day after the 24-hour delivery window has elapsed.
+        closed_before = stamp.astimezone(LOCAL_TIME).date() - timedelta(days=1)
+        cutoff = closed_before - timedelta(days=29)
+        with self.connect() as db:
+            rows = db.execute("""
+                SELECT day, area, questionnaire, answers FROM chia_checkins
+                WHERE day >= ? AND day < ? ORDER BY day DESC, area, questionnaire
+            """, (cutoff.isoformat(), closed_before.isoformat()))
+            for row in rows:
+                groups[(row["day"], row["area"], row["questionnaire"])].append(json.loads(row["answers"]))
+        summaries = []
+        for (day, area, questionnaire), rows in groups.items():
+            eligible = [row for row in rows if "skip" not in row["symptoms"]]
+            total = len(eligible)
+            if total < MINIMUM_CHIA_CELL:
+                continue
+            counts = Counter(symptom for row in eligible for symptom in row["symptoms"])
+            summaries.append({
+                "day": day, "area": area, "questionnaire": questionnaire, "responses": total,
+                "symptoms": {key: value for key, value in sorted(counts.items())
+                             if min(value, total - value) >= MINIMUM_CHIA_CELL},
+            })
+        return summaries
 
     def review(self, kind, target, decision, note, reviewer, stream=None):
         table = "evidence" if kind == "evidence" else "briefs"

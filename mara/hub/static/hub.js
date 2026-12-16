@@ -84,7 +84,8 @@ function reviewForm(path, identity, positive, positiveLabel, canReject = true) {
 
 function summarize(data) {
   if (data.kind === "weather") {
-    const reading = data.metric === "air_temperature_c" ? data.value + " °C"
+    const reading = data.metric === "pm25_ug_m3" ? data.value + " µg/m³ over " + data.accumulation_minutes + " min"
+      : data.metric === "air_temperature_c" ? data.value + " °C"
       : data.value + " mm" + (data.accumulation_minutes ? " in " + data.accumulation_minutes + " min" : "");
     return reading + " · " + data.report_type + " · Valid " + formatTime(data.valid_at);
   }
@@ -125,6 +126,37 @@ function evidenceCard(item, interactive = true) {
   if (item.privacy) {
     details.append(node("p", "Community privacy · " + labelFor(item.privacy.mode) +
       (item.privacy.flags.length ? " · " + item.privacy.flags.map(labelFor).join(", ") : ""), "meta"));
+  }
+  const flow = item.privacy?.flow;
+  if (flow) {
+    details.append(node("p", "Location type: " + labelFor(flow.site_type) +
+      " · Reported observation: " + labelFor(flow.observed_when), "meta"));
+    if (flow.media_id) {
+      const button = node("button", "View WhatsApp photo", "secondary");
+      button.type = "button";
+      const result = node("div", "");
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          const response = await fetch("/api/evidence/" + item.id + "/whatsapp-photo", {
+            headers: {"Authorization": "Bearer " + token}, cache: "no-store",
+          });
+          if (!response.ok) throw new Error("Photo unavailable");
+          const url = URL.createObjectURL(await response.blob());
+          const image = node("img", "");
+          image.alt = "Fictional hazard photo submitted via WhatsApp";
+          image.className = "report-photo";
+          image.addEventListener("load", () => URL.revokeObjectURL(url), {once: true});
+          image.addEventListener("error", () => URL.revokeObjectURL(url), {once: true});
+          result.replaceChildren(image);
+        } catch {
+          result.replaceChildren(node("p", "Photo unavailable from WhatsApp.", "meta"));
+        } finally {
+          button.disabled = false;
+        }
+      });
+      details.append(button, result);
+    }
   }
   article.append(details);
   if (interactive && item.decision === "pending") {
@@ -484,6 +516,36 @@ async function renderCoordination() {
   }
 }
 
+async function renderChiaPanels() {
+  if (!accountStream || accountStream === "weather") {
+    const panel = byId("chia-activations");
+    const {ready} = await request("/api/chia/activations");
+    panel.replaceChildren(node("h3", "CHIA questionnaires ready for review"));
+    for (const item of ready) {
+      panel.append(node("p", labelFor(item.questionnaire) + " · " + item.area + " · " + item.value +
+        " vs threshold " + item.threshold), evidenceLinks([item.evidence_id]));
+    }
+    if (!ready.length) panel.append(node("p", "No exercise thresholds currently met.", "meta"));
+    panel.hidden = false;
+  }
+  if (!accountStream || accountStream === "health") {
+    const panel = byId("chia-symptoms");
+    const {days} = await request("/api/chia/symptom-summary");
+    panel.replaceChildren(node("h3", "CHIA community symptom check-ins"),
+      node("p", "Fictional exercise data · Separate from clinic encounters", "meta"));
+    for (const item of days) {
+      const line = node("div", "", "watch-row");
+      const symptoms = Object.entries(item.symptoms).map(([key, count]) => labelFor(key) + " " + count);
+      line.append(node("strong", item.day + " · " + item.area), node("span",
+        labelFor(item.questionnaire) + " · " + item.responses + " responses · " +
+        (symptoms.join(", ") || "Symptom counts suppressed"), "meta"));
+      panel.append(line);
+    }
+    if (!days.length) panel.append(node("p", "No completed reporting days meet the minimum count.", "meta"));
+    panel.hidden = false;
+  }
+}
+
 async function refresh() {
   const [data, areas] = await Promise.all([request("/api/dashboard"), request("/api/map")]);
   mapAreas = areas;
@@ -539,6 +601,7 @@ async function refresh() {
   };
   byId("model-status").textContent = status[model.state];
   await refreshWatch();
+  await renderChiaPanels();
   byId("workspace").hidden = false;
   byId("account-tools").hidden = false;
   byId("access").hidden = true;
@@ -689,7 +752,8 @@ byId("surveillance").addEventListener("submit", event => {
     if (accountStream !== "health" && !data.calibration.length) results.push(node("p", "No unambiguous verified pairs at matching times and intervals.", "meta"));
     for (const pair of data.calibration) {
       const card = node("article", "", "card finding");
-      const unit = pair.metric === "air_temperature_c" ? " °C" : " mm / " + pair.accumulation_minutes + " min";
+      const unit = pair.metric === "air_temperature_c" ? " °C" :
+        (pair.metric === "pm25_ug_m3" ? " µg/m³ / " : " mm / ") + pair.accumulation_minutes + " min";
       card.append(node("strong", formatTime(pair.valid_at)), node("p",
         "Forecast " + pair.forecast + unit + " · Observed " + pair.observation + unit +
         " · Difference " + pair.forecast_minus_observation + unit), evidenceLinks(pair.evidence_ids));
