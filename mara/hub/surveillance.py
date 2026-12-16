@@ -34,6 +34,14 @@ def week_start(value):
         return None
 
 
+def weather_value_plausible(metric, value, interval):
+    if metric == "air_temperature_c":
+        return -40 <= value <= 65
+    if metric == "rainfall_mm" and interval == 60:
+        return 0 <= value <= 500
+    return True
+
+
 def quality_report(rows, stamp):
     issues = []
     comparison = defaultdict(list)
@@ -48,8 +56,7 @@ def quality_report(rows, stamp):
         if row["kind"] == "weather":
             if data["metric"] == "rainfall_mm" and not data.get("accumulation_minutes"):
                 codes.append("rainfall_interval_unknown")
-            if (data["metric"] == "air_temperature_c" and not -40 <= data["value"] <= 65 or
-                    data["metric"] == "rainfall_mm" and data["value"] > 500 and data.get("accumulation_minutes") == 60):
+            if not weather_value_plausible(data["metric"], data["value"], data.get("accumulation_minutes")):
                 codes.append("outside_exercise_plausibility_band")
             if not codes:
                 key = (row["area"], data["metric"], data["report_type"],
@@ -158,18 +165,32 @@ def calibration_pairs(rows, issues):
     groups = defaultdict(lambda: defaultdict(list))
     for row in rows:
         data = row["payload"]
-        if row["id"] in flagged or row["decision"] != "verified":
+        report_type = data["report_type"]
+        if report_type not in {"forecast", "observation"}:
             continue
         valid_at = datetime.fromisoformat(data["valid_at"]).astimezone(UTC)
-        if data["report_type"] == "forecast" and datetime.fromisoformat(data["observed_at"]) >= valid_at:
+        if report_type == "forecast" and datetime.fromisoformat(data["observed_at"]) >= valid_at:
             continue
-        key = (data["metric"], valid_at, data.get("accumulation_minutes"))
-        groups[key][data["report_type"]].append(row)
+        key = (row["area"], data["metric"], valid_at, data.get("accumulation_minutes"))
+        groups[key][report_type].append(row)
+
+    def latest_verified(candidates):
+        if len({row["source"] for row in candidates}) != 1:
+            return None
+        latest = max(datetime.fromisoformat(row["payload"]["observed_at"]) for row in candidates)
+        current = [row for row in candidates if datetime.fromisoformat(row["payload"]["observed_at"]) == latest]
+        if any(row["decision"] != "verified" or row["id"] in flagged for row in current):
+            return None
+        if len({row["payload"]["value"] for row in current}) != 1:
+            return None
+        return min(current, key=lambda row: row["id"])
+
     pairs = []
-    for (metric, valid_at, interval), group in sorted(groups.items(), key=lambda item: item[0][1], reverse=True):
-        if len(group["forecast"]) != 1 or len(group["observation"]) != 1:
+    for (_, metric, valid_at, interval), group in sorted(groups.items(), key=lambda item: item[0][2], reverse=True):
+        forecast = latest_verified(group["forecast"])
+        observation = latest_verified(group["observation"])
+        if forecast is None or observation is None:
             continue
-        forecast, observation = group["forecast"][0], group["observation"][0]
         forecast_value, observed_value = (row["payload"]["value"] for row in (forecast, observation))
         pairs.append({"metric": metric, "valid_at": valid_at.isoformat(), "accumulation_minutes": interval,
                       "forecast": forecast_value, "observation": observed_value,

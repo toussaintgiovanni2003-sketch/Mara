@@ -87,7 +87,7 @@ function summarize(data) {
     if (data.report_type === "historical_estimate") {
       return data.value + " mm · Daily gridded estimate · " + data.valid_at.slice(0, 10) + " (UTC)";
     }
-    const reading = data.metric === "pm25_ug_m3" ? data.value + " µg/m³ over " + data.accumulation_minutes + " min"
+    const reading = data.metric === "pm25_ug_m3" ? Number(data.value.toFixed(3)) + " µg/m³ over " + data.accumulation_minutes + " min"
       : data.metric === "air_temperature_c" ? data.value + " °C"
       : data.value + " mm" + (data.accumulation_minutes ? " in " + data.accumulation_minutes + " min" : "");
     return reading + " · " + data.report_type + " · Valid " + formatTime(data.valid_at);

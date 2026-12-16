@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from mara.hub.health_exports import AggregateProfile, aql_aggregates, fhir_summary
-from mara.hub.surveillance import SyndromeRule, quality_report, screen
+from mara.hub.surveillance import SyndromeRule, calibration_pairs, quality_report, screen
 
 STAMP = datetime(2026, 1, 12, 12, tzinfo=UTC)
 PROFILE = AggregateProfile(area="example-district", indicator="fictional-fever",
@@ -68,7 +68,7 @@ def test_threshold_withholds_when_data_quality_is_insufficient(problem, reason):
 
 def weather(identity, source, value, interval=60):
     return {
-        "id": identity, "source": source, "area": RULE.area, "kind": "weather",
+        "id": identity, "source": source, "area": RULE.area, "kind": "weather", "decision": "verified",
         "expires_at": (STAMP + timedelta(hours=2)).isoformat(),
         "payload": {
             "metric": "rainfall_mm", "valid_at": STAMP.isoformat(),
@@ -123,3 +123,22 @@ def test_openehr_aql_accepts_exact_aggregate_columns():
     assert record.count == 24
     with pytest.raises(ValueError, match="patient fields"):
         aql_aggregates(data | {"columns": [*data["columns"], {"name": "ehr_id"}]}, PROFILE)
+
+
+def test_calibration_uses_latest_compatible_pre_event_forecast():
+    earlier = weather("earlier", "weather-a", 5)
+    later = weather("later", "weather-a", 12)
+    later["payload"]["observed_at"] = (STAMP - timedelta(minutes=30)).isoformat()
+    gauge = weather("gauge", "station", 8)
+    gauge["payload"].update(report_type="observation", observed_at=STAMP.isoformat())
+    wrong_window = weather("other-window", "station", 9, interval=180)
+    wrong_window["payload"]["report_type"] = "observation"
+    records = [earlier, later, gauge, wrong_window]
+    pair, = calibration_pairs(records, quality_report(records, STAMP))
+    assert pair["forecast_minus_observation"] == 4
+    assert pair["evidence_ids"] == ["later", "gauge"]
+    later["decision"] = "pending"
+    assert calibration_pairs(records, quality_report(records, STAMP)) == []
+    later["decision"] = "verified"
+    gauge["area"] = "different-area"
+    assert calibration_pairs(records, quality_report(records, STAMP)) == []

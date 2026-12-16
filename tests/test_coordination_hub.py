@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from mara.hub.api import Config, create_app
 from mara.hub.connectors import open_meteo_records
-from mara.hub.models import Procedure
+from mara.hub.models import Procedure, Weather
 from mara.hub.planner import retrieve
 from mara.hub.receiver import radio_record
 from mara.models import ReportInput
@@ -103,6 +103,22 @@ def test_weather_adapter_normalizes_source_forecast():
     assert (temperature.metric, rain.metric) == ("air_temperature_c", "rainfall_mm")
     assert rain.report_type == "forecast"
     assert rain.external_id == list(open_meteo_records(data, "example-district", timestamp))[1].external_id
+
+
+@pytest.mark.parametrize("times, temperatures", [
+    (["2026-12-10T12:00+04:00"], [30]),
+    (["2026-12-10T12:15"], [30]),
+    (["2026-12-10T12:00", "2026-12-10T12:00"], [30, 31]),
+    (["2026-12-10T12:00"], [True]),
+])
+def test_weather_adapter_rejects_malformed_time_or_value(times, temperatures):
+    payload = {
+        "utc_offset_seconds": 0,
+        "hourly_units": {"temperature_2m": "°C", "precipitation": "mm"},
+        "hourly": {"time": times, "temperature_2m": temperatures, "precipitation": [0.5] * len(times)},
+    }
+    with pytest.raises(ValueError):
+        list(open_meteo_records(payload, "example-district", datetime(2026, 12, 10, 12, tzinfo=UTC)))
 
 
 def test_radio_preserves_id_without_inventing_observed_at():
@@ -615,10 +631,34 @@ def test_chia_flows_route_signed_replies_and_gate_activation(tmp_path, monkeypat
             assert client.post(f"/api/evidence/{identity}/review", headers=climate,
                                json={"decision": "verified", "note": "Fictional source check"}).status_code == 200
             assert len(client.get("/api/chia/activations", headers=climate).json()["ready"]) == len(before) + 1
+        # Retained rows used to consume the current-reading limit before the rule was evaluated.
+        store = hub_database.HubStore(database)
+        previous = clock[0] - timedelta(days=2)
+        for index in range(151):
+            store.ingest("weather-example", Weather(
+                kind="weather", external_id=f"expired-{index}", area="example-district", hazard="flood",
+                metric="rainfall_mm", value=35, report_type="observation", accumulation_minutes=60,
+                observed_at=previous, valid_at=previous, expires_at=previous + timedelta(hours=1),
+            ))
+        weather_quality = client.get("/api/surveillance/example-district", headers=climate).json()
+        assert not weather_quality["weather_window_limited"]
         active = client.get("/api/chia/activations", headers=climate).json()["ready"]
         assert {row["questionnaire"] for row in active} == {
             "chia_heat_test_v3", "chia_rainfall_test_v3", "chia_air_quality_test_v3"
         }
+        clock[0] += timedelta(minutes=1)
+        impossible = Weather(
+            kind="weather", external_id="impossible-revision", area="example-district", hazard="flood",
+            metric="rainfall_mm", value=900, report_type="observation", accumulation_minutes=60,
+            observed_at=clock[0], valid_at=clock[0], expires_at=clock[0] + timedelta(hours=1),
+        )
+        result = client.post("/api/ingest/weather-example", json=impossible.model_dump(mode="json"),
+                             headers=weather_secret)
+        identity = result.json()["id"]
+        assert client.post(f"/api/evidence/{identity}/review", headers=climate,
+                           json={"decision": "verified", "note": "Fictional provenance check"}).status_code == 200
+        ready = client.get("/api/chia/activations", headers=climate).json()["ready"]
+        assert {row["metric"] for row in ready} == {"air_temperature_c", "pm25_ug_m3"}
         assert client.get("/api/chia/activations", headers=community).status_code == 403
         rain = heat | {"questionnaire": "chia_rainfall_test_v3", "exposure": "nearby", "symptoms": ["skin_irritation"]}
         air = heat | {"questionnaire": "chia_air_quality_test_v3", "exposure": "outdoors", "symptoms": ["cough"]}
@@ -659,6 +699,20 @@ def test_starter_dataset_archive_and_complete_pm25_windows(client, tmp_path, mon
                record.report_type == "forecast" for record in modeled)
     samples["hourly"]["pm2_5"][0] = None
     assert len(list(datasets.air_quality_records(samples, "example-district", stamp))) == 2
+
+    samples["hourly"]["pm2_5"] = [0.0] + [0.1] * 25
+    first, *_ = datasets.air_quality_records(samples, "example-district", stamp)
+    assert first.value == pytest.approx(2.3 / 24)
+    from mara.hub.chia_flows import ActivationRule
+    rule = ActivationRule(source="weather-example", area="example-district", metric="pm25_ug_m3",
+                          report_type="forecast", threshold=0.096, window_minutes=1440)
+    candidate = {"source": rule.source, "area": rule.area, "decision": "verified",
+                 "id": "first-window", "payload": first.model_dump(mode="json")}
+    assert rule.match([candidate], stamp) is None
+    rule.threshold = 0.09
+    assert rule.match([candidate], stamp)["state"] == "ready_for_review"
+    candidate["payload"]["observed_at"] = (stamp - timedelta(hours=4)).isoformat()
+    assert rule.match([candidate], stamp) is None
 
     raster = tmp_path / "chirps-v2.0.2024.07.01.tif"
     raster.touch()

@@ -4,10 +4,18 @@ import math
 import re
 import subprocess
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
 
 from .models import Weather
+
+
+def utc_feed_hour(timestamp):
+    hour = datetime.fromisoformat(timestamp)
+    if hour.tzinfo is not None or hour.minute or hour.second or hour.microsecond:
+        raise ValueError("Expected timezone-free whole hours in the UTC feed")
+    return hour.replace(tzinfo=UTC)
 
 
 def air_quality_records(payload, area, issue):
@@ -17,15 +25,12 @@ def air_quality_records(payload, area, issue):
     fields = payload["hourly"]
     values = {}
     for timestamp, value in zip(fields["time"], fields["pm2_5"], strict=True):
-        hour = datetime.fromisoformat(timestamp)
-        if hour.tzinfo is not None or hour.minute or hour.second or hour.microsecond:
-            raise ValueError("Expected timezone-free whole hours in the UTC feed")
-        hour = hour.replace(tzinfo=UTC)
+        hour = utc_feed_hour(timestamp)
         if hour in values:
             raise ValueError("Duplicate PM2.5 timestamp")
         if value is not None and (type(value) not in (int, float) or not math.isfinite(value) or value < 0):
             raise ValueError("Invalid PM2.5 concentration")
-        values[hour] = value
+        values[hour] = None if value is None else Decimal(str(value))
 
     hour = issue.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
     for step in range(3):
@@ -33,7 +38,7 @@ def air_quality_records(payload, area, issue):
         window = [values.get(valid_at - timedelta(hours=offset)) for offset in range(24)]
         if None in window:
             continue
-        value = round(sum(window) / 24, 3)
+        value = float(sum(window) / 24)
         key = sha256(f"cams-global:{area}:{hour}:{valid_at}:{value}:1440".encode()).hexdigest()
         yield Weather(
             kind="weather", external_id=key, area=area, hazard="other",

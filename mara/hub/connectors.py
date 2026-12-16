@@ -10,7 +10,7 @@ from urllib.request import Request, build_opener
 
 from pydantic import TypeAdapter
 
-from .datasets import air_quality_records, chirps_daily_record
+from .datasets import air_quality_records, chirps_daily_record, utc_feed_hour
 from .health_exports import AggregateProfile, aql_aggregates, fhir_summary
 from .models import Evidence, Weather
 from .network import NoRedirect, no_redirect
@@ -64,10 +64,14 @@ def open_meteo_records(payload, area, issue: datetime):
     if units["temperature_2m"] != "°C" or units["precipitation"] != "mm" or payload.get("utc_offset_seconds") != 0:
         raise ValueError("Unexpected forecast units or time zone")
     fields = payload["hourly"]
+    seen_hours = set()
     for timestamp, temperature, rainfall in zip(
         fields["time"], fields["temperature_2m"], fields["precipitation"], strict=True,
     ):
-        valid = datetime.fromisoformat(timestamp).replace(tzinfo=UTC)
+        valid = utc_feed_hour(timestamp)
+        if valid in seen_hours:
+            raise ValueError("Duplicate Open-Meteo forecast timestamp")
+        seen_hours.add(valid)
         if not hour <= valid < hour + timedelta(hours=3):
             continue
         for metric, hazard, value in (("air_temperature_c", "heat", temperature), ("rainfall_mm", "flood", rainfall)):

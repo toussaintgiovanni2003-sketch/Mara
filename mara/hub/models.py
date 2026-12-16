@@ -32,7 +32,7 @@ class EvidenceBase(StrictShape):
 class Weather(EvidenceBase):
     kind: Literal["weather"]
     metric: Literal["air_temperature_c", "rainfall_mm", "pm25_ug_m3"]
-    value: Annotated[float, Field(allow_inf_nan=False)]
+    value: Annotated[float, Field(allow_inf_nan=False, strict=True)]
     valid_at: AwareDatetime
     report_type: Literal["forecast", "observation", "historical_estimate"]
     accumulation_minutes: Annotated[int, Field(strict=True, ge=1, le=1440)] | None = None
