@@ -93,10 +93,17 @@ try {
     $error = 'A reporting configuration or response contained invalid JSON.';
 }
 
+$measureLabel = [
+    'symptom_encounters' => 'Symptom encounters',
+    'emergency_visits' => 'Emergency visits',
+    'admissions' => 'Admissions',
+    'immunizations' => 'Encounters with immunization',
+][$profile['measure_type'] ?? 'symptom_encounters'];
+
 $fields = [
     'period' => ['Reporting week (UTC)', 'text', 'YYYY-Www'],
     'issued_at' => ['Release date and time (UTC)', 'datetime-local', ''],
-    'count' => ['Symptom encounters', 'number', 'Blank for missing totals'],
+    'count' => [$measureLabel, 'number', 'Blank for missing totals'],
     'encounters' => ['Eligible encounters', 'number', 'Blank for missing totals'],
     'reporting_sites' => ['Reporting sites', 'number', ''],
     'expected_sites' => ['Expected sites', 'number', ''],
@@ -115,9 +122,13 @@ $fields = [
     <header class="header">
         <p class="wordmark">MaRa Health</p>
         <h1>Weekly health report</h1>
-        <p>Release a weekly summary of symptom encounters for the selected reporting area.</p>
+        <p>Review and release weekly clinical totals for the configured reporting area.</p>
+        <nav class="health-tools" aria-label="Health reporting tools">
+            <a href="import.php">Import a facility FHIR report</a>
+            <a href="ocr.php">Digitize a clinical document</a>
+        </nav>
         <?php if (!$profilePath): ?>
-            <p class="exercise">Exercise profile. Enter fictional totals.</p>
+            <p class="exercise">Using the sample profile. Configure a facility profile before submitting operational reports.</p>
         <?php endif; ?>
     </header>
 
@@ -129,6 +140,10 @@ $fields = [
             <div><dt>Indicator</dt><dd><?= escapeReportField($profile['indicator']) ?></dd></div>
             <div><dt>Case definition</dt><dd><?= escapeReportField($profile['case_definition']) ?></dd></div>
             <div><dt>Cohort</dt><dd><?= escapeReportField($profile['cohort_version']) ?></dd></div>
+            <?php if (!empty($profile['care_setting'])): ?>
+                <div><dt>Care setting</dt><dd><?= escapeReportField(ucfirst(str_replace('_', ' ', $profile['care_setting']))) ?></dd></div>
+                <div><dt>Measure type</dt><dd><?= escapeReportField($measureLabel) ?></dd></div>
+            <?php endif; ?>
         </dl>
         <div class="layout">
             <form method="post" class="panel">
@@ -174,7 +189,7 @@ $fields = [
                         <?= escapeReportField((string) $record['reporting_sites']) ?> of
                         <?= escapeReportField((string) $record['expected_sites']) ?> sites reporting</p>
                     <?php if ($record['state'] === 'reported'): ?>
-                        <p><?= escapeReportField((string) $record['count']) ?> symptom encounters across
+                        <p><?= escapeReportField((string) $record['count']) ?> <?= escapeReportField(strtolower($measureLabel)) ?> across
                             <?= escapeReportField((string) $record['encounters']) ?> eligible encounters.</p>
                         <p><?= escapeReportField(number_format(1000 * $record['count'] / $record['encounters'], 1)) ?>
                             per 1,000 eligible encounters</p>

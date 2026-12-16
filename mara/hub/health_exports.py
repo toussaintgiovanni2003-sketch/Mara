@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from .models import Health, Key, StrictShape, Text
+from .models import CLINICAL_PROFILE_FIELDS, CareSetting, ClinicalMeasure, Health, Key, StrictShape, SurveyContext, Text
 from .surveillance import week_start
 
 
@@ -17,6 +17,9 @@ class AggregateProfile(StrictShape):
     cohort_version: Key
     hazard: Literal["dengue", "heat", "other"]
     fhir_measure: Text | None = None
+    care_setting: CareSetting | None = None
+    measure_type: ClinicalMeasure | None = None
+    survey_context: SurveyContext | None = None
     minimum_release: Annotated[int, Field(ge=11, le=1000)] = 11
     validity_days: Annotated[int, Field(ge=1, le=42)] = 14
 
@@ -48,13 +51,15 @@ def normal_record(row, profile, export_format):
         kind="health", external_id="temporary", area=profile.area, hazard=profile.hazard,
         observed_at=issue_time, expires_at=issue_time + timedelta(days=profile.validity_days),
         indicator=profile.indicator, case_definition=profile.case_definition, cohort_version=profile.cohort_version,
-        export_format=export_format,
+        export_format=export_format, care_setting=profile.care_setting,
+        measure_type=profile.measure_type, survey_context=profile.survey_context,
         reporting_period=row.reporting_period, state=state,
         count=row.count if state == "reported" else None,
         encounters=row.encounters if state == "reported" else None,
         reporting_sites=row.reporting_sites, expected_sites=row.expected_sites,
     )
-    identity = sha256(record.model_dump_json(exclude={"external_id"}).encode()).hexdigest()
+    optional = {field for field in CLINICAL_PROFILE_FIELDS if getattr(record, field) is None}
+    identity = sha256(record.model_dump_json(exclude={"external_id"} | optional).encode()).hexdigest()
     return record.model_copy(update={"external_id": identity})
 
 

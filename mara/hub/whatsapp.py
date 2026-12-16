@@ -6,9 +6,9 @@ from hashlib import sha256
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
-from .chia_flows import HazardAnswers, SymptomAnswers
+from .chia_flows import HEALTH_QUESTIONNAIRES, HazardAnswers, SymptomAnswers
 
 from .models import Community, Key, StrictShape
 from .privacy import observation_topic
@@ -22,6 +22,14 @@ class WhatsAppConfig(StrictShape):
     verify_token_env: Key
     flows_pilot_enabled: bool = False
     media_token_env: Key | None = None
+    health_flows_enabled: bool = False
+    health_flow_areas: list[Key] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def require_approved_health_areas(self):
+        if self.health_flows_enabled and not self.health_flow_areas:
+            raise ValueError("Health intake requires approved reporting areas")
+        return self
 
 
 def objects(container, key):
@@ -29,7 +37,7 @@ def objects(container, key):
     return (item for item in value if isinstance(item, dict)) if isinstance(value, list) else ()
 
 
-def reports(body, phone_number_id, areas, stamp, flows_enabled=False):
+def reports(body, phone_number_id, areas, stamp, flows_enabled=False, health_areas=()):
     event = json.loads(body)
     if not isinstance(event, dict) or event.get("object") != "whatsapp_business_account":
         return
@@ -53,12 +61,18 @@ def reports(body, phone_number_id, areas, stamp, flows_enabled=False):
                 if expiry <= stamp or observed > stamp + timedelta(minutes=5):
                     continue
                 reference = sha256(identity.encode()).hexdigest()
-                if flows_enabled and message.get("type") == "interactive":
+                if (flows_enabled or health_areas) and message.get("type") == "interactive":
                     answer = flow_response(message)
-                    if answer is None or answer.area not in areas:
+                    if answer is None:
                         continue
                     if isinstance(answer, SymptomAnswers):
-                        yield answer, reference, observed
+                        approved = health_areas if answer.questionnaire in HEALTH_QUESTIONNAIRES.values() else (
+                            areas if flows_enabled else ()
+                        )
+                        if answer.area in approved:
+                            yield answer, reference, observed
+                        continue
+                    if not flows_enabled or answer.area not in areas:
                         continue
                     metadata = {"site_type": answer.site_type, "observed_when": answer.observed_when}
                     if answer.photos:

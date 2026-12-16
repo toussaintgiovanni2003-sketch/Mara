@@ -45,3 +45,7 @@ button:first-child, button[value="send"] { color: #fff; background: #166247; }
 @media (max-width: 400px) {
     .fields { grid-template-columns: 1fr; }
 }
+
+.health-tools { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 12px; }
+.health-tools a { color: #166247; font-weight: 600; }
+textarea { width: 100%; font: inherit; padding: 8px; border: 1px solid #a5bac6; border-radius: 6px; }

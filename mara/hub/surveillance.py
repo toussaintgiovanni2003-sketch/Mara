@@ -8,7 +8,7 @@ from typing import Annotated
 
 from pydantic import Field
 
-from .models import Key, StrictShape
+from .models import CareSetting, ClinicalMeasure, Key, StrictShape
 
 
 class SyndromeRule(StrictShape):
@@ -18,6 +18,8 @@ class SyndromeRule(StrictShape):
     indicator: Key
     case_definition: Key
     cohort_version: Key
+    care_setting: CareSetting | None = None
+    measure_type: ClinicalMeasure | None = None
     baseline_weeks: Annotated[int, Field(ge=3, le=12)]
     min_coverage: Annotated[float, Field(gt=0, le=1)]
     min_rate_per_1000: Annotated[float, Field(gt=0, le=1000)]
@@ -110,6 +112,10 @@ def screen(rule: SyndromeRule, rows, stamp):
         if (row["source"], row["area"], data["indicator"], data["case_definition"], data.get("cohort_version")) != (
             rule.source, rule.area, rule.indicator, rule.case_definition, rule.cohort_version,
         ):
+            continue
+        if (rule.care_setting is not None and data.get("care_setting") != rule.care_setting
+                or (data.get("measure_type") or "symptom_encounters") !=
+                    (rule.measure_type or "symptom_encounters")):
             continue
         week = week_start(data["reporting_period"])
         if week:

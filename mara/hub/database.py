@@ -8,8 +8,10 @@ from uuid import uuid4
 
 from pydantic import TypeAdapter, ValidationError
 
+from .chia_flows import HEALTH_QUESTIONNAIRES
 from .models import Evidence
 from .privacy import VERSION
+from .surveillance import week_start
 
 EVIDENCE = TypeAdapter(Evidence)
 LOCAL_TIME = timezone(timedelta(hours=-4), "AST")
@@ -66,6 +68,7 @@ class HubStore:
             for table, columns in {
                 "evidence": {"privacy": "TEXT", "input_digest": "TEXT", "followup": "TEXT"},
                 "briefs": {"privacy_version": "TEXT", "stream": "TEXT"},
+                "chia_checkins": {"utc_week": "TEXT"},
             }.items():
                 existing = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
                 for name, kind in columns.items():
@@ -99,14 +102,15 @@ class HubStore:
 
     def add_chia_checkin(self, reference, observed, answers):
         day = observed.astimezone(LOCAL_TIME).date().isoformat()
-        payload = answers.model_dump(mode="json", exclude={"area", "questionnaire"})
+        utc_week = observed.astimezone(UTC).strftime("%G-W%V")
+        payload = answers.model_dump(mode="json", exclude={"area", "questionnaire", "consent"})
         with self.connect() as db:
             cutoff = (now().astimezone(LOCAL_TIME).date() - timedelta(days=30)).isoformat()
             db.execute("DELETE FROM chia_checkins WHERE day < ?", (cutoff,))
             return db.execute("""
-                INSERT INTO chia_checkins(reference, day, area, questionnaire, answers)
-                VALUES (?, ?, ?, ?, ?) ON CONFLICT(reference) DO NOTHING
-            """, (reference, day, answers.area, answers.questionnaire, packed(payload))).rowcount == 1
+                INSERT INTO chia_checkins(reference, day, area, questionnaire, answers, utc_week)
+                VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(reference) DO NOTHING
+            """, (reference, day, answers.area, answers.questionnaire, packed(payload), utc_week)).rowcount == 1
 
     def chia_summary(self, stamp):
         groups = defaultdict(list)
@@ -116,23 +120,72 @@ class HubStore:
         with self.connect() as db:
             rows = db.execute("""
                 SELECT day, area, questionnaire, answers FROM chia_checkins
-                WHERE day >= ? AND day < ? ORDER BY day DESC, area, questionnaire
+                WHERE day >= ? AND day < ? AND questionnaire LIKE '%test_v3'
+                ORDER BY day DESC, area, questionnaire
             """, (cutoff.isoformat(), closed_before.isoformat()))
             for row in rows:
                 groups[(row["day"], row["area"], row["questionnaire"])].append(json.loads(row["answers"]))
-        summaries = []
-        for (day, area, questionnaire), rows in groups.items():
-            eligible = [row for row in rows if "skip" not in row["symptoms"]]
-            total = len(eligible)
-            if total < MINIMUM_CHIA_CELL:
-                continue
-            counts = Counter(symptom for row in eligible for symptom in row["symptoms"])
-            summaries.append({
-                "day": day, "area": area, "questionnaire": questionnaire, "responses": total,
-                "symptoms": {key: value for key, value in sorted(counts.items())
-                             if min(value, total - value) >= MINIMUM_CHIA_CELL},
-            })
-        return summaries
+        return [{"day": day, "area": area, "questionnaire": questionnaire, **summary}
+                for (day, area, questionnaire), rows in groups.items()
+                if (summary := self._symptom_counts(rows)) is not None]
+
+    @staticmethod
+    def _symptom_counts(rows):
+        eligible = [row for row in rows if "skip" not in row["symptoms"]]
+        total = len(eligible)
+        if total < MINIMUM_CHIA_CELL:
+            return None
+        counts = Counter(symptom for row in eligible for symptom in row["symptoms"])
+        return {"responses": total, "symptoms": {key: value for key, value in sorted(counts.items())
+                                                if min(value, total - value) >= MINIMUM_CHIA_CELL}}
+
+    def health_context(self, stamp):
+        """Line up released surveys and facility summaries by UTC ISO week, area and context."""
+        day = stamp.astimezone(UTC).date() - timedelta(days=1)
+        closed_before = day - timedelta(days=day.weekday())
+        first_week = (closed_before - timedelta(weeks=4)).strftime("%G-W%V")
+        end_week = closed_before.strftime("%G-W%V")
+        questionnaire_context = {identifier: context for context, identifier in HEALTH_QUESTIONNAIRES.items()}
+        surveys = defaultdict(list)
+        clinical = defaultdict(list)
+        with self.connect() as db:
+            rows = db.execute("""
+                SELECT utc_week, area, questionnaire, answers FROM chia_checkins
+                WHERE utc_week >= ? AND utc_week < ? AND questionnaire IN (?, ?, ?)
+            """, (first_week, end_week, *questionnaire_context))
+            for row in rows:
+                key = (row["utc_week"], row["area"], questionnaire_context[row["questionnaire"]])
+                surveys[key].append(json.loads(row["answers"]))
+            rows = db.execute("""
+                SELECT id, area, source, payload FROM evidence
+                WHERE kind = 'health' AND decision = 'verified'
+                  AND json_extract(payload, '$.reporting_period') >= ?
+                  AND json_extract(payload, '$.reporting_period') < ?
+                  AND json_extract(payload, '$.survey_context') IS NOT NULL
+                ORDER BY source, id
+            """, (first_week, end_week))
+            for row in rows:
+                payload = json.loads(row["payload"])
+                week = payload["reporting_period"]
+                start = week_start(week)
+                if start is None or datetime.fromisoformat(payload["observed_at"]).astimezone(UTC).date() < start + timedelta(days=7):
+                    continue
+                key = (week, row["area"], payload["survey_context"])
+                clinical[key].append({
+                    **{field: payload.get(field) for field in ("state", "indicator", "care_setting", "measure_type",
+                       "count", "encounters", "reporting_sites", "expected_sites", "case_definition", "cohort_version")},
+                    "source": row["source"], "evidence_id": row["id"],
+                })
+
+        groups = []
+        for week, area, context in sorted(surveys.keys() | clinical.keys(), reverse=True):
+            key = (week, area, context)
+            community = self._symptom_counts(surveys.get(key, ()))
+            facilities = clinical.get(key, [])
+            if community or facilities:
+                groups.append({"week": week, "area": area, "context": context,
+                               "community": community, "facilities": facilities})
+        return groups
 
     def review(self, kind, target, decision, note, reviewer, stream=None):
         table = "evidence" if kind == "evidence" else "briefs"

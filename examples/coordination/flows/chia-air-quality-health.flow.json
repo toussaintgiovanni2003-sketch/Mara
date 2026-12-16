@@ -1,0 +1,255 @@
+{
+  "version": "7.3",
+  "screens": [
+    {
+      "id": "HEAT_CONTEXT",
+      "title": "CHIA air quality check-in",
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "Form",
+            "name": "report",
+            "children": [
+              {
+                "type": "TextBody",
+                "text": "This check-in helps authorized health teams monitor area-level symptoms. Choose a coarse reporting area and think about the past 24 hours."
+              },
+              {
+                "type": "OptIn",
+                "name": "consent",
+                "label": "I agree to share these answers for health monitoring.",
+                "required": true
+              },
+              {
+                "type": "RadioButtonsGroup",
+                "name": "area",
+                "label": "Which pilot area?",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "example-district",
+                    "title": "Trinidad reporting area"
+                  },
+                  {
+                    "id": "example-tobago",
+                    "title": "Tobago reporting area"
+                  }
+                ]
+              },
+              {
+                "type": "RadioButtonsGroup",
+                "name": "alert_seen",
+                "label": "Did you see an advisory?",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "yes",
+                    "title": "Yes"
+                  },
+                  {
+                    "id": "no",
+                    "title": "No"
+                  },
+                  {
+                    "id": "unsure",
+                    "title": "Unsure"
+                  }
+                ]
+              },
+              {
+                "type": "RadioButtonsGroup",
+                "name": "exposure",
+                "label": "Exposure in the past 24 hours",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "outdoors",
+                    "title": "Mostly outdoors"
+                  },
+                  {
+                    "id": "indoors",
+                    "title": "Mostly indoors"
+                  },
+                  {
+                    "id": "none",
+                    "title": "No known exposure"
+                  },
+                  {
+                    "id": "unsure",
+                    "title": "Unsure"
+                  }
+                ]
+              },
+              {
+                "type": "Footer",
+                "label": "Continue",
+                "on-click-action": {
+                  "name": "navigate",
+                  "payload": {
+                    "area": "${form.area}",
+                    "alert_seen": "${form.alert_seen}",
+                    "exposure": "${form.exposure}",
+                    "consent": "${form.consent}"
+                  },
+                  "next": {
+                    "type": "screen",
+                    "name": "HEAT_SYMPTOMS"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "HEAT_SYMPTOMS",
+      "title": "Symptoms and impact",
+      "data": {
+        "area": {
+          "type": "string",
+          "__example__": "example-district"
+        },
+        "alert_seen": {
+          "type": "string",
+          "__example__": "yes"
+        },
+        "exposure": {
+          "type": "string",
+          "__example__": "outdoors"
+        },
+        "consent": {
+          "type": "boolean",
+          "__example__": true
+        }
+      },
+      "terminal": true,
+      "success": true,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "Form",
+            "name": "report",
+            "children": [
+              {
+                "type": "TextBody",
+                "text": "Select every symptom that applies. If you had no symptoms or prefer not to answer, select only that option."
+              },
+              {
+                "type": "CheckboxGroup",
+                "name": "symptoms",
+                "label": "Symptoms in the past 24 hours",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "cough",
+                    "title": "Cough"
+                  },
+                  {
+                    "id": "sore_throat",
+                    "title": "Sore throat"
+                  },
+                  {
+                    "id": "eye_irritation",
+                    "title": "Eye irritation"
+                  },
+                  {
+                    "id": "wheezing",
+                    "title": "Wheezing"
+                  },
+                  {
+                    "id": "other",
+                    "title": "Another symptom"
+                  },
+                  {
+                    "id": "none",
+                    "title": "No symptoms"
+                  },
+                  {
+                    "id": "skip",
+                    "title": "Prefer not to answer"
+                  }
+                ]
+              },
+              {
+                "type": "RadioButtonsGroup",
+                "name": "symptom_onset",
+                "label": "When did symptoms start?",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "last_24_hours",
+                    "title": "In the past 24 hours"
+                  },
+                  {
+                    "id": "earlier",
+                    "title": "More than 24 hours ago"
+                  },
+                  {
+                    "id": "unsure",
+                    "title": "Unsure"
+                  },
+                  {
+                    "id": "not_applicable",
+                    "title": "Does not apply"
+                  },
+                  {
+                    "id": "skip",
+                    "title": "Prefer not to answer"
+                  }
+                ]
+              },
+              {
+                "type": "RadioButtonsGroup",
+                "name": "activity_impact",
+                "label": "Impact on daily activities",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "no_impact",
+                    "title": "Continued usual activities"
+                  },
+                  {
+                    "id": "slowed",
+                    "title": "Slowed down or took a break"
+                  },
+                  {
+                    "id": "stopped",
+                    "title": "Stopped a usual activity"
+                  },
+                  {
+                    "id": "not_applicable",
+                    "title": "Does not apply"
+                  },
+                  {
+                    "id": "skip",
+                    "title": "Prefer not to answer"
+                  }
+                ]
+              },
+              {
+                "type": "Footer",
+                "label": "Submit check-in",
+                "on-click-action": {
+                  "name": "complete",
+                  "payload": {
+                    "questionnaire": "chia_air_quality_v1",
+                    "area": "${data.area}",
+                    "alert_seen": "${data.alert_seen}",
+                    "symptoms": "${form.symptoms}",
+                    "symptom_onset": "${form.symptom_onset}",
+                    "activity_impact": "${form.activity_impact}",
+                    "exposure": "${data.exposure}",
+                    "consent": "${data.consent}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

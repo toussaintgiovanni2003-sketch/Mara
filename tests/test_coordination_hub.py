@@ -735,3 +735,101 @@ def test_starter_dataset_archive_and_complete_pm25_windows(client, tmp_path, mon
     assert client.get("/api/dashboard", headers=headers("MARA_HEALTH_REVIEWER_TOKEN")).json()["historical_rainfall"] == []
     brief = client.post("/api/briefs", headers=climate, json={"area": "example-district", "hazard": "flood"}).json()
     assert brief["payload"]["evidence"] == []
+
+
+def test_hospital_and_whatsapp_releases_compare_by_utc_week_and_context(tmp_path, monkeypatch):
+    import hmac
+    import json
+
+    from mara.hub import api
+    from mara.hub import database as hub_database
+
+    config = Config.model_validate_json((EXAMPLE / "config.json").read_bytes())
+    config.procedure_file = EXAMPLE / "procedures.json"
+    config.model = None
+    config.sources["hospital-reporting"] = api.Source(kind="health", token_env="FIXTURE_HOSPITAL_TOKEN",
+                                                     allowed_areas=["example-district"])
+    config.whatsapp = api.WhatsAppConfig(
+        source="community-example", phone_number_id="123", app_secret_env="FIXTURE_META_SECRET",
+        verify_token_env="FIXTURE_META_VERIFY", health_flows_enabled=True, health_flow_areas=["example-district"],
+    )
+    config.chia_activation_rules = [api.ActivationRule(
+        mode="health", source="weather-example", area="example-district",
+        metric="air_temperature_c", report_type="observation", threshold=30,
+    )]
+    for env in (config.privacy_key_env, config.reviewer_token_env, "FIXTURE_META_SECRET", "FIXTURE_META_VERIFY",
+                *(item.token_env for item in config.sources.values()),
+                *(item.token_env for item in config.reviewers.values())):
+        monkeypatch.setenv(env, env + "x" * 40)
+    clock = [datetime(2026, 12, 6, 22, tzinfo=UTC)]
+    monkeypatch.setattr(api, "now", lambda: clock[0])
+    monkeypatch.setattr(hub_database, "now", lambda: clock[0])
+    health = headers("MARA_HEALTH_REVIEWER_TOKEN")
+    climate = headers("MARA_CLIMATE_REVIEWER_TOKEN")
+    answer = {"questionnaire": "chia_heat_v1", "area": "example-district", "consent": True, "alert_seen": "yes",
+              "exposure": "three_hours_or_more", "symptoms": ["headache"],
+              "symptom_onset": "last_24_hours", "activity_impact": "slowed"}
+    none = answer | {"symptoms": ["none"], "symptom_onset": "not_applicable", "activity_impact": "not_applicable"}
+
+    def post_surveys(client, entries):
+        messages = [{"id": identity, "from": "5555555555", "timestamp": str(int(clock[0].timestamp())),
+                     "type": "interactive", "interactive": {"type": "nfm_reply", "nfm_reply": {
+                         "response_json": json.dumps(answers | {"flow_token": "fictional-reference"})}}}
+                    for identity, answers in entries]
+        body = json.dumps({"object": "whatsapp_business_account", "entry": [{"changes": [{"field": "messages",
+            "value": {"metadata": {"phone_number_id": "123"}, "messages": messages}}]}]}).encode()
+        signature = hmac.digest(("FIXTURE_META_SECRET" + "x" * 40).encode(), body, "sha256").hex()
+        return client.post("/api/webhooks/whatsapp", content=body,
+                           headers={"X-Hub-Signature-256": "sha256=" + signature}).json()
+
+    path = "/api/health/context"
+    data_path = tmp_path / "facility.sqlite3"
+    with TestClient(create_app(config, data_path)) as client:
+        records = [(f"week49-{index}", answer if index < 11 else none) for index in range(22)]
+        records += [("pilot-only", answer | {"questionnaire": "chia_heat_test_v3"}),
+                    ("unapproved-area", answer | {"area": "example-tobago"}), ("not-consented", answer | {"consent": False})]
+        assert post_surveys(client, records) == {"accepted": 22}
+        assert post_surveys(client, records) == {"accepted": 0}
+        # This is still Sunday in Trinidad, but belongs to week 50 in the UTC comparison.
+        clock[0] = datetime(2026, 12, 7, 0, 30, tzinfo=UTC)
+        assert post_surveys(client, [("week50", answer)]) == {"accepted": 1}
+        assert client.get(path, headers=health).json()["weeks"] == []
+        clock[0] += timedelta(days=2)
+        record = {
+            "external_id": "fixture-hospital-49", "kind": "health", "area": "example-district",
+            "hazard": "heat", "observed_at": clock[0].isoformat(),
+            "expires_at": (clock[0] + timedelta(days=14)).isoformat(),
+            "indicator": "fixture-heat-admission", "case_definition": "facility-definition-v1",
+            "cohort_version": "hospital-network-v1", "reporting_period": "2026-W49",
+            "care_setting": "hospital", "measure_type": "admissions", "survey_context": "heat",
+            "state": "reported", "count": 18, "encounters": 120, "reporting_sites": 4, "expected_sites": 5,
+        }
+        posted = client.post("/api/ingest/hospital-reporting", json=record, headers=headers("FIXTURE_HOSPITAL_TOKEN"))
+        assert posted.status_code == 201
+        identity = posted.json()["id"]
+        assert client.get(path, headers=health).json()["weeks"][0]["facilities"] == []
+        assert client.post(f"/api/evidence/{identity}/review", headers=health,
+                           json={"decision": "verified", "note": "Source confirmed for fixture"}).status_code == 200
+        selected, = client.get(path, headers=health).json()["weeks"]
+        assert selected["week"] == "2026-W49"
+        assert selected["community"] == {"responses": 22, "symptoms": {"headache": 11, "none": 11}}
+        facility, = selected["facilities"]
+        assert (facility["source"], facility["measure_type"], facility["count"], facility["encounters"]) == (
+            "hospital-reporting", "admissions", 18, 120,
+        )
+        assert client.get(path, headers=climate).status_code == 403
+        assert client.get("/api/chia/symptom-summary", headers=health).json()["days"] == []
+        reading = client.post("/api/ingest/weather-example", headers=headers("MARA_WEATHER_TOKEN"), json={
+            "external_id": "fixture-heat-reading", "kind": "weather", "area": "example-district", "hazard": "heat",
+            "observed_at": clock[0].isoformat(), "valid_at": clock[0].isoformat(),
+            "expires_at": (clock[0] + timedelta(hours=1)).isoformat(), "metric": "air_temperature_c",
+            "value": 34, "report_type": "observation",
+        })
+        assert reading.status_code == 201
+        assert client.post(f"/api/evidence/{reading.json()['id']}/review", headers=climate,
+                           json={"decision": "verified", "note": "Source confirmed for fixture"}).status_code == 200
+        activation = client.get("/api/chia/activations", headers=climate).json()
+        assert activation["exercise_only"] is False
+        assert activation["ready"][0]["questionnaire"] == "chia_heat_v1"
+    assert b"5555555555" not in data_path.read_bytes()
+    assert b"fictional-reference" not in data_path.read_bytes()
