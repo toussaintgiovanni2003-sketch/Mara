@@ -173,3 +173,10 @@
 - Fixed the weather history limit so expired or unrelated records cannot block a configured activation. Current quality checks exclude expired weather before the limit. Activation also rejects implausible readings and stale issue times. The CAMS example now matches the connector's forecast type and source.
 - Kept PM2.5 averages at full precision before threshold comparisons and rejected malformed Open-Meteo timestamps, duplicate hours and boolean observations. Calibration uses the latest compatible pre-event forecast and verified gauge record from unambiguous sources in the same area.
 - All 82 default tests passed with two optional model tests skipped. Headless Chromium confirmed live OpenStreetMap tiles, Climate archive and attribution, questionnaire review, and Health role isolation at phone width. Upstream data was checked in the isolated test environment. Live provider scheduling and outbound questionnaire delivery remain deployment work.
+
+## OpenEMR weekly health reporting module
+
+- Added an OpenEMR custom module for staff-entered weekly aggregate totals. The report uses the OpenEMR clinical-reporting ACL and CSRF check. It supports release preview, normalized JSON download, a FHIR R4 summary for releasable totals, and optional authenticated transfer to the MaRa Health source.
+- Validates closed UTC ISO weeks, release dates, coverage and integer denominators. Suppressed releases omit both encounter totals and remain stable across retries. The module uses an operator-selected reporting profile and does not query patient charts.
+- Verified the module's PHP 8.4 syntax and boundary checks. Chromium tested the real reporting page with an OpenEMR ACL and CSRF stand-in, sending fictional totals into the real MaRa API and checking role isolation, reuse of the receipt on retry, file download and mobile layout. The downloaded FHIR resource passed MaRa's existing normalizer.
+- Matched the module conventions to OpenEMR 7.0.3 upstream source. A full OpenEMR installation and clinical data agreement remain pending.

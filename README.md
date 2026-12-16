@@ -21,7 +21,7 @@ Visit [the check-in interface](http://127.0.0.1:8000/) or [interactive API docum
 
 ## Disaster coordination hub
 
-The private [coordination hub](COORDINATION_HUB.md) accepts weather, aggregate health, and community evidence. It supports operator verification, scoped procedure retrieval, local AI-assisted drafting, and planning review alongside the MaRa receiver.
+The private [coordination hub](COORDINATION_HUB.md) accepts weather, aggregate health, and community evidence. It supports operator verification, scoped procedure retrieval, local AI-assisted drafting, and planning review alongside the MaRa receiver. The [OpenEMR reporting module](integrations/openemr/oe-module-mara-health/README.md) prepares weekly clinic totals for the MaRa Health queue.
 
 ## Community handoff beta
 
