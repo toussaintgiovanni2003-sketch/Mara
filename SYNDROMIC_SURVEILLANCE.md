@@ -38,3 +38,7 @@ python -m mara.hub.connectors --hub http://127.0.0.1:3000 \
 ```
 
 Use reliable source-specific release profiles and an operator-managed schedule. Health and forecast data may be reviewed together as context in the coordination hub. This feature does not let Qwen invent thresholds, reset missing counts, diagnose illness, or turn a review signal into a public warning.
+
+## OpenEMR reporting module
+
+The [MaRa Weekly Health Report module](integrations/openemr/oe-module-mara-health/README.md) lets authorized OpenEMR reporting staff enter approved weekly totals, apply source-side suppression, and preview or transfer the release. It supports direct Health intake, an offline MaRa JSON file, and FHIR R4 summary export. Each path uses the existing Health reviewer workflow.
