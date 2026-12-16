@@ -9,6 +9,10 @@ Key = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.:-]{1,96}$")]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 Hazard = Literal["flood", "heat", "dengue", "communications", "other"]
 Kind = Literal["weather", "health", "community"]
+CareSetting = Literal["hospital", "health_center"]
+ClinicalMeasure = Literal["symptom_encounters", "emergency_visits", "admissions", "immunizations"]
+SurveyContext = Literal["heat", "rainfall", "air_quality"]
+CLINICAL_PROFILE_FIELDS = {"care_setting", "measure_type", "survey_context"}
 
 
 class StrictShape(BaseModel):
@@ -72,9 +76,16 @@ class Health(EvidenceBase):
     reporting_sites: Annotated[int, Field(strict=True, ge=0)] | None = None
     expected_sites: Annotated[int, Field(strict=True, ge=1)] | None = None
     export_format: Literal["normalized", "fhir-measure-report", "openehr-aql"] = "normalized"
+    care_setting: CareSetting | None = None
+    measure_type: ClinicalMeasure | None = None
+    survey_context: SurveyContext | None = None
 
     @model_validator(mode="after")
     def check_release(self):
+        if (self.care_setting is None) != (self.measure_type is None):
+            raise ValueError("Clinical reports require both care setting and measure type")
+        if self.survey_context and (self.measure_type is None or self.measure_type == "immunizations"):
+            raise ValueError("Survey comparison requires a relevant clinical encounter measure")
         if (self.state == "reported") != (self.count is not None):
             raise ValueError("Reported aggregates need a count of at least 11; other states have no count")
         if self.state != "reported" and self.encounters is not None:

@@ -3,6 +3,8 @@
   "indicator": "fictional-fever",
   "case_definition": "exercise-v1",
   "cohort_version": "clinic-cohort-v1",
+  "care_setting": "health_center",
+  "measure_type": "symptom_encounters",
   "hazard": "other",
   "fhir_measure": "https://example.invalid/Measure/fictional-fever-v1",
   "minimum_release": 11,

@@ -13,6 +13,9 @@ Symptom = Literal["headache", "dizziness", "nausea", "muscle_cramps", "unusual_t
                   "diarrhea", "vomiting", "fever", "skin_irritation", "cough", "sore_throat",
                   "eye_irritation", "wheezing", "other", "none", "skip"]
 QUESTIONNAIRES = {context: f"chia_{context}_test_v3" for context in ("heat", "rainfall", "air_quality")}
+HEALTH_QUESTIONNAIRES = {context: f"chia_{context}_v1" for context in QUESTIONNAIRES}
+QUESTIONNAIRE_CONTEXTS = {identifier: context for forms in (QUESTIONNAIRES, HEALTH_QUESTIONNAIRES)
+                          for context, identifier in forms.items()}
 SYMPTOMS = {
     "heat": {"headache", "dizziness", "nausea", "muscle_cramps", "unusual_tiredness"},
     "rainfall": {"diarrhea", "vomiting", "fever", "skin_irritation"},
@@ -27,8 +30,10 @@ METRIC_CONTEXT = {"air_temperature_c": "heat", "rainfall_mm": "rainfall", "pm25_
 
 
 class SymptomAnswers(StrictShape):
-    questionnaire: Literal["chia_heat_test_v3", "chia_rainfall_test_v3", "chia_air_quality_test_v3"]
+    questionnaire: Literal["chia_heat_test_v3", "chia_rainfall_test_v3", "chia_air_quality_test_v3",
+                           "chia_heat_v1", "chia_rainfall_v1", "chia_air_quality_v1"]
     area: Key
+    consent: Annotated[bool, Field(strict=True)] | None = None
     alert_seen: Literal["yes", "no", "unsure"]
     exposure: Literal["none", "under_one_hour", "one_to_three_hours", "three_hours_or_more",
                       "outdoors", "indoors", "direct_contact", "nearby", "unsure"]
@@ -38,10 +43,12 @@ class SymptomAnswers(StrictShape):
 
     @property
     def context(self):
-        return self.questionnaire.removeprefix("chia_").removesuffix("_test_v3")
+        return QUESTIONNAIRE_CONTEXTS[self.questionnaire]
 
     @model_validator(mode="after")
     def check_answers(self):
+        if self.questionnaire in HEALTH_QUESTIONNAIRES.values() and self.consent is not True:
+            raise ValueError("The health check-in requires consent")
         if self.exposure not in EXPOSURES[self.context] | {"none", "unsure"}:
             raise ValueError("Unexpected exposure selection for this questionnaire")
         selected = set(self.symptoms)
@@ -64,6 +71,7 @@ class HazardAnswers(StrictShape):
 
 
 class ActivationRule(StrictShape):
+    mode: Literal["exercise", "health"] = "exercise"
     source: Key
     area: Key
     metric: Literal["air_temperature_c", "rainfall_mm", "pm25_ug_m3"]
@@ -111,7 +119,8 @@ class ActivationRule(StrictShape):
         for record, row in current:
             if record.value >= self.threshold:
                 context = METRIC_CONTEXT[self.metric]
-                return {"state": "ready_for_review", "questionnaire": QUESTIONNAIRES[context],
+                forms = HEALTH_QUESTIONNAIRES if self.mode == "health" else QUESTIONNAIRES
+                return {"state": "ready_for_review", "questionnaire": forms[context], "mode": self.mode,
                         "area": self.area, "metric": self.metric, "window_minutes": self.window_minutes,
                         "value": record.value, "threshold": self.threshold, "evidence_id": row["id"]}
         return None

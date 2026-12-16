@@ -1,6 +1,6 @@
 # Data quality and exercise syndromic screening
 
-This feature supports **aggregate symptom reporting**. Counts represent reported symptom encounters under a listed case definition and cohort version. They do not establish a diagnosis, an outbreak or the cause of a change. No live health reporting system is connected. Use fictional inputs until an authorized health-data owner approves the cohort, purpose, release policy and integration.
+This feature supports **aggregate symptom reporting**. Counts represent reported symptom encounters under a listed case definition and cohort version. They do not establish a diagnosis, an outbreak or the cause of a change. Authorized data owners configure the cohort, purpose, release policy and source before opening a reporting channel.
 
 ## Weather quality
 
@@ -42,3 +42,9 @@ Use reliable source-specific release profiles and an operator-managed schedule. 
 ## OpenEMR reporting module
 
 The [MaRa Weekly Health Report module](integrations/openemr/oe-module-mara-health/README.md) lets authorized OpenEMR reporting staff enter approved weekly totals, apply source-side suppression, and preview or transfer the release. It supports direct Health intake, an offline MaRa JSON file, and FHIR R4 summary export. Each path uses the existing Health reviewer workflow.
+
+## Facility and community reporting
+
+The OpenEMR module can submit authorized hospital and health centre totals for symptoms, emergency visits, admissions, and immunization encounters. Facility profiles can map a clinical encounter measure to a community survey topic. The Health dashboard shows verified facility releases and privacy-screened community responses side by side for the same UTC week, area, and topic. The numbers describe different populations and measures. Source identifiers, case definitions and cohort versions stay visible.
+
+The [health Flows](examples/coordination/flows) are distinct from the exercise flows. Before publishing, substitute locally approved area choice IDs and labels and use the approved purpose wording for your deployment. Enable `health_flows_enabled` in the WhatsApp configuration and list those same IDs under `health_flow_areas` after the health authority approves that channel. The signed webhook accepts responses for the enabled form, area and consent choice. Rules with `"mode": "health"` can select an operational questionnaire for review. Existing exercise rules still use the pilot forms. The app links neither clinical records nor health check-ins by person and sends no outbound invitations from this workflow.

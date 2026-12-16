@@ -27,3 +27,17 @@ Configure direct submission in the **OpenEMR web server or PHP worker environmen
 Use an authorized aggregate release profile. The example suppresses counts below 11 at the source and removes both encounter totals. The submitted payload contains no patient identifier, clinical note or individual chart. MaRa's existing Health queue still separates community questionnaire responses from clinic reports.
 
 For a fictional first run, select the previous closed UTC week, enter **18** symptom encounters and **120** eligible encounters with **4** of **5** sites reporting, and preview. Try **7** symptom encounters to verify suppression. [OpenEMR module conventions](https://github.com/openemr/oe-module-custom-skeleton) · [FHIR R4 MeasureReport](https://hl7.org/fhir/R4/measurereport.html)
+
+## Hospital and health centre reporting
+
+Set `care_setting` to `hospital` or `health_center` in each facility profile. Choose `measure_type` from `symptom_encounters`, `emergency_visits`, `admissions`, and `immunizations`. For immunizations, use encounters with at least one administered dose as the numerator and eligible encounters as the denominator. A dose inventory needs a different measure. Use distinct source tokens and cohort codes for facility releases.
+
+Open **Import a facility FHIR report** to load a completed, unstratified MeasureReport from a hospital, health centre or authorized reporting service. The upload accepts one compact aggregate summary for the configured canonical measure, up to 32 KiB. Provide site coverage, preview the release, and select the file again to send it. Reports should contain the approved measure, inclusive Monday and Sunday dates, date of release, and one integer numerator and denominator. An authorized aggregate endpoint can also be imported on a schedule with MaRa's existing `health-export` connector.
+
+Set `survey_context` to `heat`, `rainfall`, or `air_quality` for an approved clinical encounter measure relevant to a community questionnaire. MaRa Health reviewers can then compare verified facility releases and releasable WhatsApp responses for the same area and UTC reporting week. Each facility, measure and denominator stays visible. The dashboard keeps survey responses and clinical totals separate.
+
+## Local document OCR
+
+On a Linux OpenEMR host, install Tesseract and its English language data so `tesseract` is available under `/usr/bin` or `/usr/local/bin`. Ensure the PHP worker permits `proc_open` and configure its upload limits for JPEG and PNG images up to 8 MB and 12 megapixels.
+
+Open **Digitize a clinical document** for an immunization card or a scanned record. The module shows extracted draft text and suggests fields when it reads explicit labels. For an immunization card these may include vaccine, date, dose and lot. For a clinical scan they may include a visit date and diagnosis code. Compare the draft against the original before using the approved chart workflow. OCR runs on the OpenEMR host. The page neither writes chart entries nor transfers the image or draft into MaRa, WhatsApp, or an external model.

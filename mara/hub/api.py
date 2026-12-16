@@ -225,7 +225,8 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
             raise HTTPException(403, "Invalid webhook signature")
         areas = runtime["config"].sources[config.source].allowed_areas
         try:
-            records = list(reports(body, config.phone_number_id, areas, now(), config.flows_pilot_enabled))
+            records = list(reports(body, config.phone_number_id, areas, now(), config.flows_pilot_enabled,
+                                   config.health_flow_areas if config.health_flows_enabled else ()))
         except (ValueError, RecursionError) as error:
             raise HTTPException(400, "Invalid webhook event") from error
         stored = 0
@@ -282,22 +283,34 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
             raise HTTPException(403, "Health review role required")
         return {"exercise_only": True, "days": store.chia_summary(now())}
 
+    @app.get("/api/health/context")
+    def health_context(account: Account):
+        if account[1] not in (None, "health"):
+            raise HTTPException(403, "Health review role required")
+        whatsapp = runtime["config"].whatsapp
+        return {"intake_enabled": bool(whatsapp and whatsapp.health_flows_enabled), "weeks": store.health_context(now())}
+
     @app.get("/api/chia/activations")
     def chia_activations(account: Account):
         if account[1] not in (None, "weather"):
             raise HTTPException(403, "Climate review role required")
         config = runtime["config"]
-        if not config.whatsapp or not config.whatsapp.flows_pilot_enabled:
+        whatsapp = config.whatsapp
+        if not whatsapp:
             return {"exercise_only": True, "ready": []}
         stamp = now()
         results = []
         for rule in config.chia_activation_rules:
+            if rule.mode == "exercise" and not whatsapp.flows_pilot_enabled:
+                continue
+            if rule.mode == "health" and (not whatsapp.health_flows_enabled or rule.area not in whatsapp.health_flow_areas):
+                continue
             rows = store.activation_rows(rule, stamp, 151)
             if len(rows) <= 150:
                 matched = rule.match(rows, stamp)
                 if matched:
                     results.append(matched)
-        return {"exercise_only": True, "ready": results}
+        return {"exercise_only": not whatsapp.health_flows_enabled, "ready": results}
 
     @app.get("/api/coordination")
     def coordination(account: Account):

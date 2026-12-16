@@ -112,16 +112,17 @@
         </div>
       </section>
       <section id="health-view" data-view hidden>
-        <div class="heading"><div><h2>Health surveillance</h2><p class="meta">Review area-level symptom reports from approved health sources, including OpenEMR aggregate exports.</p></div></div>
-        <section class="panel health-sources"><h3>Health intake</h3><div id="health-watch"></div><p class="meta">OpenEMR sends a summary FHIR MeasureReport through the health connector. Suppressed counts are hidden at the source.</p></section>
+        <div class="heading"><div><h2>Health surveillance</h2><p class="meta">Review hospital and health centre releases alongside community symptom reports.</p></div></div>
+        <section class="panel health-sources"><h3>Health intake</h3><div id="health-watch"></div><p class="meta">Facility reports can arrive from OpenEMR or an approved aggregate feed. Health reviewers verify the release before it appears in the weekly comparison.</p></section>
         <div class="form-row panel health-sources"><div><label for="health-area">Area</label><select id="health-area"><option value="">All areas</option></select></div>
         <div><label for="health-state">Review state</label><select id="health-state"><option value="">Any state</option><option value="pending">Pending review</option><option value="verified">Verified</option><option value="rejected">Rejected</option><option value="withdrawn">Withdrawn</option></select></div></div>
         <div id="health-metrics" class="metrics"></div>
         <div class="chart-layout stream-summary">
-          <section class="panel"><h3>Weekly clinic encounters</h3><div id="health-chart"></div>
+          <section class="panel"><h3>Verified facility reporting history</h3><div id="health-chart"></div>
           </section>
           <section class="panel" id="health-coverage"></section>
         </div>
+        <section class="panel stream-summary" id="health-context" hidden></section>
         <section class="panel stream-summary" id="chia-symptoms" hidden></section>
         <div id="health-evidence" class="card-grid"></div>
       </section>

@@ -82,6 +82,10 @@ function reviewForm(path, identity, positive, positiveLabel, canReject = true) {
   return form;
 }
 
+function clinicalMeasure(value) {
+  return value === "immunizations" ? "encounters with immunization" : labelFor(value || "symptom_encounters");
+}
+
 function summarize(data) {
   if (data.kind === "weather") {
     if (data.report_type === "historical_estimate") {
@@ -94,7 +98,7 @@ function summarize(data) {
   }
   if (data.kind === "health") {
     return labelFor(data.indicator) + " · " + data.reporting_period + " · " +
-      (data.count == null ? labelFor(data.state) + " count" : data.count + " reported symptom encounters") +
+      (data.count == null ? labelFor(data.state) + " count" : data.count + " reported " + clinicalMeasure(data.measure_type)) +
       (data.encounters ? " / " + data.encounters + " eligible encounters" : "");
   }
   return (data.reported_status ? labelFor(data.reported_status) + " · " : "") + data.text;
@@ -114,7 +118,8 @@ function evidenceCard(item, interactive = true) {
   article.append(heading, node("p", item.source + " · " + item.hazard, "meta"), node("p", summarize(payload)));
   if (item.kind === "health") {
     const formats = {"fhir-measure-report": "FHIR summary · OpenEMR-compatible", "openehr-aql": "openEHR aggregate"};
-    article.append(node("p", formats[payload.export_format] || "Normalized aggregate", "meta"));
+    article.append(node("p", [payload.care_setting && labelFor(payload.care_setting),
+      formats[payload.export_format] || "Normalized aggregate"].filter(Boolean).join(" · "), "meta"));
   }
   if (payload.reporting_sites != null) {
     article.append(node("p", "Reporting coverage: " + payload.reporting_sites + " of " + payload.expected_sites + " sites", "meta"));
@@ -439,7 +444,7 @@ function renderHealthSummary(rows) {
   chart.replaceChildren();
   coverage.replaceChildren(node("h3", "Reporting coverage"));
   if (!latest) {
-    chart.append(node("p", "No clinic reports for this selection.", "empty"));
+    chart.append(node("p", "No facility reports for this selection.", "empty"));
     coverage.append(node("p", "Coverage unavailable.", "meta"));
     return;
   }
@@ -449,22 +454,23 @@ function renderHealthSummary(rows) {
     card.append(node("h3", label), node("strong", value));
     return card;
   };
-  table.append(metric("Reporting clinics", data.reporting_sites == null ? "Unknown" :
-    data.reporting_sites + " of " + data.expected_sites), metric("Reported symptom encounters",
+  table.append(metric("Reporting sites", data.reporting_sites == null ? "Unknown" :
+    data.reporting_sites + " of " + data.expected_sites), metric("Reported " + clinicalMeasure(data.measure_type),
     data.count == null ? labelFor(data.state) : data.count), metric("Reporting week", data.reporting_period));
   coverage.append(node("p", latest.area + " · " + latest.source + " · " + labelFor(latest.decision), "meta"));
   if (data.reporting_sites == null) {
-    coverage.append(node("p", "This summary did not include clinic coverage."));
+    coverage.append(node("p", "This summary did not include site coverage."));
   } else {
     const missing = data.expected_sites - data.reporting_sites;
-    coverage.append(node("p", missing ? "Coverage incomplete · " + missing + " clinic reports outstanding" : "All expected clinics reported."));
+    coverage.append(node("p", missing ? "Coverage incomplete · " + missing + " site reports outstanding" : "All expected sites reported."));
   }
   const periods = new Map();
   for (const row of rows) {
     const value = row.payload;
     if (row.area !== latest.area || row.source !== latest.source || row.decision !== "verified" ||
         !data.cohort_version || value.case_definition !== data.case_definition ||
-        value.indicator !== data.indicator || value.cohort_version !== data.cohort_version) continue;
+        value.indicator !== data.indicator || value.cohort_version !== data.cohort_version ||
+        value.measure_type !== data.measure_type || value.care_setting !== data.care_setting) continue;
     const items = periods.get(value.reporting_period) || [];
     items.push(value);
     periods.set(value.reporting_period, items);
@@ -473,7 +479,7 @@ function renderHealthSummary(rows) {
     .filter(([, values]) => values.length === 1 && values[0].count != null)
     .map(([label, [value]]) => ({label, count: value.count}));
   chart.append(node("p", latest.area + " · " + labelFor(data.indicator) + " · " + latest.source, "meta"));
-  chart.append(series.length ? bars(series, [["count", "Clinic encounters"]], "") :
+  chart.append(series.length ? bars(series, [["count", clinicalMeasure(data.measure_type)]], "") :
     node("p", "No comparable verified aggregates yet.", "empty"));
 }
 
@@ -530,6 +536,37 @@ async function renderCoordination() {
   }
 }
 
+function renderHealthContext(context) {
+  const panel = byId("health-context");
+  panel.replaceChildren(node("h3", "Weekly community and facility comparison"),
+    node("p", "Matched by UTC reporting week, area and survey topic. Each source keeps its own total and denominator.", "meta"));
+  for (const group of context.weeks) {
+    const card = node("article", "", "card");
+    card.append(node("h4", group.week + " · " + group.area + " · " + labelFor(group.context)));
+    const community = group.community;
+    if (community) {
+      const counts = Object.entries(community.symptoms).map(([name, count]) => labelFor(name) + " " + count);
+      card.append(node("p", "WhatsApp · " + community.responses + " eligible responses · " +
+        (counts.join(", ") || "Symptom counts withheld")));
+    } else {
+      card.append(node("p", "WhatsApp · No releasable community total", "meta"));
+    }
+    for (const facility of group.facilities) {
+      const counts = facility.state === "reported" ? facility.count + " " + clinicalMeasure(facility.measure_type) +
+        (facility.encounters == null ? "" : " / " + facility.encounters + " eligible encounters") : labelFor(facility.state);
+      const coverage = facility.reporting_sites == null ? "" :
+        " · " + facility.reporting_sites + " of " + facility.expected_sites + " sites";
+      card.append(node("p", facility.source + " · " + labelFor(facility.care_setting) + " · " + counts + coverage),
+        node("p", facility.indicator + " · " + facility.case_definition + " · " + facility.cohort_version, "meta"),
+        evidenceLinks([facility.evidence_id]));
+    }
+    if (!group.facilities.length) card.append(node("p", "No verified facility release for this group.", "meta"));
+    panel.append(card);
+  }
+  if (!context.weeks.length) panel.append(node("p", "No releasable weekly results in the comparison window.", "meta"));
+  panel.hidden = false;
+}
+
 async function renderChiaPanels() {
   if (!accountStream || accountStream === "weather") {
     const panel = byId("chia-activations");
@@ -539,14 +576,16 @@ async function renderChiaPanels() {
       panel.append(node("p", labelFor(item.questionnaire) + " · " + item.area + " · " + item.value +
         " vs threshold " + item.threshold), evidenceLinks([item.evidence_id]));
     }
-    if (!ready.length) panel.append(node("p", "No exercise thresholds currently met.", "meta"));
+    if (!ready.length) panel.append(node("p", "No configured thresholds currently met.", "meta"));
     panel.hidden = false;
   }
   if (!accountStream || accountStream === "health") {
     const panel = byId("chia-symptoms");
-    const {days} = await request("/api/chia/symptom-summary");
-    panel.replaceChildren(node("h3", "CHIA community symptom check-ins"),
-      node("p", "Fictional exercise data · Separate from clinic encounters", "meta"));
+    const [{days}, healthContext] = await Promise.all([
+      request("/api/chia/symptom-summary"), request("/api/health/context"),
+    ]);
+    renderHealthContext(healthContext);
+    panel.replaceChildren(node("h3", "CHIA test check-ins"));
     for (const item of days) {
       const line = node("div", "", "watch-row");
       const symptoms = Object.entries(item.symptoms).map(([key, count]) => labelFor(key) + " " + count);
@@ -556,7 +595,7 @@ async function renderChiaPanels() {
       panel.append(line);
     }
     if (!days.length) panel.append(node("p", "No completed reporting days meet the minimum count.", "meta"));
-    panel.hidden = false;
+    panel.hidden = days.length === 0;
   }
 }
 
