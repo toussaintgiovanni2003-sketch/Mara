@@ -547,3 +547,99 @@ def test_coordination_and_follow_up_enforce_roles(client):
     assert result.status_code == 201
     overview = client.get("/api/coordination", headers=REVIEWER).json()
     assert overview["suggestion"]["evidence_ids"] == [identity]
+
+
+def test_chia_flows_route_signed_replies_and_gate_activation(tmp_path, monkeypatch):
+    import hmac
+    import json
+
+    from mara.hub import api
+    from mara.hub.chia_flows import ActivationRule
+    from mara.hub.database import LOCAL_TIME
+
+    config = Config.model_validate_json((EXAMPLE / "config.json").read_bytes())
+    config.procedure_file = EXAMPLE / "procedures.json"
+    config.whatsapp = api.WhatsAppConfig(
+        source="community-example", phone_number_id="123", app_secret_env="FIXTURE_META_SECRET",
+        verify_token_env="FIXTURE_META_VERIFY", flows_pilot_enabled=True, media_token_env="FIXTURE_MEDIA_TOKEN",
+    )
+    config.chia_activation_rules = [
+        ActivationRule(source="weather-example", area="example-district", metric=metric,
+                       report_type="observation", threshold=15, window_minutes=window)
+        for metric, window in (("air_temperature_c", None), ("rainfall_mm", 60), ("pm25_ug_m3", 1440))
+    ]
+    for env in (config.privacy_key_env, config.reviewer_token_env, "FIXTURE_META_SECRET", "FIXTURE_META_VERIFY",
+                "FIXTURE_MEDIA_TOKEN", *(item.token_env for item in config.sources.values()),
+                *(item.token_env for item in config.reviewers.values())):
+        monkeypatch.setenv(env, env + "x" * 40)
+    clock = [datetime(2026, 12, 9, 15, tzinfo=LOCAL_TIME)]
+    monkeypatch.setattr(api, "now", lambda: clock[0])
+    from mara.hub import database as hub_database
+    monkeypatch.setattr(hub_database, "now", lambda: clock[0])
+    health = headers("MARA_HEALTH_REVIEWER_TOKEN")
+    community = headers("MARA_COMMUNITY_REVIEWER_TOKEN")
+    hazard = {"questionnaire": "chia_hazard_test_v2", "area": "example-district", "site_type": "school",
+              "observed_when": "earlier_today", "issue": "drainage",
+              "photos": [{"id": "5678", "file_name": "fictional private name.png"}]}
+    heat = {"questionnaire": "chia_heat_test_v3", "area": "example-district", "alert_seen": "yes",
+            "exposure": "three_hours_or_more", "symptoms": ["headache", "dizziness"],
+            "symptom_onset": "last_24_hours", "activity_impact": "slowed"}
+    none = heat | {"symptoms": ["none"], "symptom_onset": "not_applicable", "activity_impact": "not_applicable"}
+
+    def submit(client, *answers):
+        messages = [{"id": f"fixture-{i}", "from": "5555555555", "timestamp": str(int(clock[0].timestamp())),
+                     "type": "interactive", "interactive": {"type": "nfm_reply", "nfm_reply": {
+                         "response_json": json.dumps(answer | {"flow_token": "fictional-secret-token"})}}}
+                    for i, answer in enumerate(answers)]
+        body = json.dumps({"object": "whatsapp_business_account", "entry": [{"changes": [{"field": "messages",
+            "value": {"metadata": {"phone_number_id": "123"}, "messages": messages}}]}]}).encode()
+        signature = hmac.digest(("FIXTURE_META_SECRET" + "x" * 40).encode(), body, "sha256").hex()
+        return client.post("/api/webhooks/whatsapp", content=body,
+                           headers={"X-Hub-Signature-256": "sha256=" + signature})
+
+    database = tmp_path / "chia.sqlite3"
+    with TestClient(create_app(config, database)) as client:
+        weather_secret = headers("MARA_WEATHER_TOKEN")
+        climate = headers("MARA_CLIMATE_REVIEWER_TOKEN")
+        for metric, hazard_name, window in (
+            ("air_temperature_c", "heat", None), ("rainfall_mm", "flood", 60), ("pm25_ug_m3", "other", 1440),
+        ):
+            timestamp = clock[0].isoformat()
+            record = {"kind": "weather", "external_id": metric, "area": "example-district",
+                      "hazard": hazard_name, "observed_at": timestamp, "valid_at": timestamp,
+                      "expires_at": (clock[0] + timedelta(hours=3)).isoformat(), "metric": metric,
+                      "value": 35, "report_type": "observation", "accumulation_minutes": window}
+            result = client.post("/api/ingest/weather-example", json=record, headers=weather_secret)
+            identity = result.json()["id"]
+            before = client.get("/api/chia/activations", headers=climate).json()["ready"]
+            assert client.post(f"/api/evidence/{identity}/review", headers=climate,
+                               json={"decision": "verified", "note": "Fictional source check"}).status_code == 200
+            assert len(client.get("/api/chia/activations", headers=climate).json()["ready"]) == len(before) + 1
+        active = client.get("/api/chia/activations", headers=climate).json()["ready"]
+        assert {row["questionnaire"] for row in active} == {
+            "chia_heat_test_v3", "chia_rainfall_test_v3", "chia_air_quality_test_v3"
+        }
+        assert client.get("/api/chia/activations", headers=community).status_code == 403
+        rain = heat | {"questionnaire": "chia_rainfall_test_v3", "exposure": "nearby", "symptoms": ["skin_irritation"]}
+        air = heat | {"questionnaire": "chia_air_quality_test_v3", "exposure": "outdoors", "symptoms": ["cough"]}
+        answers = [hazard, *([heat] * 11), *([none] * 11), rain, air, heat | {"symptoms": ["none", "dizziness"]}]
+        assert submit(client, *answers).json() == {"accepted": 25}
+        assert submit(client, *answers).json() == {"accepted": 0}
+        assert client.get("/api/chia/symptom-summary", headers=health).json()["days"] == []
+        clock[0] += timedelta(days=2)
+        days = client.get("/api/chia/symptom-summary", headers=health).json()["days"]
+        assert len(days) == 1
+        assert days[0]["responses"] == 22
+        assert days[0]["symptoms"] == {"dizziness": 11, "headache": 11, "none": 11}
+        assert client.get("/api/chia/symptom-summary", headers=community).status_code == 403
+        account = client.get("/api/dashboard", headers=community).json()
+        evidence, = account["community_evidence"]
+        assert evidence["privacy"]["flow"] == {
+            "media_id": "5678", "observed_when": "earlier_today", "site_type": "school"
+        }
+        path = f"/api/evidence/{evidence['id']}/whatsapp-photo"
+        assert client.get(path, headers=health).status_code == 403
+        monkeypatch.setattr(api, "fetch_photo", lambda *args: (b"fictional-image", "image/png"))
+        assert client.get(path, headers=community).content == b"fictional-image"
+    for private in (b"5555555555", b"fictional-secret-token", b"fictional private name"):
+        assert private not in database.read_bytes()

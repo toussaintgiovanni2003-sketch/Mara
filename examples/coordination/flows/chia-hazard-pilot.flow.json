@@ -1,0 +1,139 @@
+{
+  "version": "7.3",
+  "screens": [
+    {
+      "id": "HAZARD",
+      "title": "CHIA hazard report",
+      "terminal": true,
+      "success": true,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "Form",
+            "name": "report",
+            "children": [
+              {
+                "type": "TextBody",
+                "text": "Fictional exercise. Choose the reporting area and add an optional fictional photo."
+              },
+              {
+                "type": "RadioButtonsGroup",
+                "name": "area",
+                "label": "Where did you see it?",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "example-district",
+                    "title": "Exercise Trinidad"
+                  },
+                  {
+                    "id": "example-tobago",
+                    "title": "Exercise Tobago"
+                  }
+                ]
+              },
+              {
+                "type": "RadioButtonsGroup",
+                "name": "site_type",
+                "label": "What type of location?",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "road",
+                    "title": "Public road"
+                  },
+                  {
+                    "id": "drain",
+                    "title": "Public drain"
+                  },
+                  {
+                    "id": "school",
+                    "title": "Near a school"
+                  },
+                  {
+                    "id": "clinic",
+                    "title": "Near a clinic"
+                  },
+                  {
+                    "id": "other",
+                    "title": "Other public location"
+                  }
+                ]
+              },
+              {
+                "type": "RadioButtonsGroup",
+                "name": "issue",
+                "label": "What did you observe?",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "flooding",
+                    "title": "Flooded road"
+                  },
+                  {
+                    "id": "road_blockage",
+                    "title": "Blocked road"
+                  },
+                  {
+                    "id": "drainage",
+                    "title": "Clogged drain"
+                  }
+                ]
+              },
+              {
+                "type": "RadioButtonsGroup",
+                "name": "observed_when",
+                "label": "When did you see it?",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "just_now",
+                    "title": "Just now"
+                  },
+                  {
+                    "id": "earlier_today",
+                    "title": "Earlier today"
+                  },
+                  {
+                    "id": "yesterday",
+                    "title": "Yesterday"
+                  },
+                  {
+                    "id": "unsure",
+                    "title": "Unsure"
+                  }
+                ]
+              },
+              {
+                "type": "PhotoPicker",
+                "name": "photos",
+                "label": "Hazard photo",
+                "description": "Optional. Use a fictional photo without people or identifying details.",
+                "photo-source": "camera_gallery",
+                "min-uploaded-photos": 0,
+                "max-uploaded-photos": 1,
+                "max-file-size-kb": 2048
+              },
+              {
+                "type": "Footer",
+                "label": "Submit test report",
+                "on-click-action": {
+                  "name": "complete",
+                  "payload": {
+                    "questionnaire": "chia_hazard_test_v2",
+                    "area": "${form.area}",
+                    "site_type": "${form.site_type}",
+                    "issue": "${form.issue}",
+                    "observed_when": "${form.observed_when}",
+                    "photos": "${form.photos}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

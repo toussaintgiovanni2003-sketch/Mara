@@ -78,6 +78,7 @@
           <div id="climate-comparison"></div></div>
           <div class="row dashboard-links"><a href="#surveillance-view">Check forecast quality</a><a href="#brief-view">Review warning drafts</a><a href="https://www.metoffice.gov.tt/" rel="noopener noreferrer">Official Met Service alerts</a></div>
         </section>
+        <section class="panel stream-summary" id="chia-activations" hidden></section>
         <form id="evidence-filter" class="panel form-row" role="search" aria-label="Filter evidence">
           <div><label for="evidence-state">Review state</label><select id="evidence-state"><option value="">Any state</option><option value="pending">Pending review</option><option value="verified">Verified</option><option value="rejected">Rejected</option><option value="withdrawn">Withdrawn</option></select></div>
           <div class="grow"><label for="evidence-search">Search by area, source, or record ID</label><input id="evidence-search" type="search"></div>
@@ -113,9 +114,10 @@
         <div id="health-metrics" class="metrics"></div>
         <div class="chart-layout stream-summary">
           <section class="panel"><h3>Weekly clinic encounters</h3><div id="health-chart"></div>
-          <p class="meta">Community symptom check-ins will appear here when an approved feed is connected.</p></section>
+          </section>
           <section class="panel" id="health-coverage"></section>
         </div>
+        <section class="panel stream-summary" id="chia-symptoms" hidden></section>
         <div id="health-evidence" class="card-grid"></div>
       </section>
       <section id="surveillance-view" data-view hidden>

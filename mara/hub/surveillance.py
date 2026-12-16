@@ -85,7 +85,7 @@ def quality_report(rows, stamp):
             current.append(revisions[0])
         if len(current) < 2:
             continue
-        tolerance = 3 if metric == "air_temperature_c" else 10 if interval == 60 else None
+        tolerance = 3 if metric == "air_temperature_c" else 10 if metric == "rainfall_mm" and interval == 60 else None
         values = [row["payload"]["value"] for row in current]
         if tolerance is not None and max(values) - min(values) > tolerance:
             issues.append({

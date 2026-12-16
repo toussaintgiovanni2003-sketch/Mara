@@ -1,0 +1,5 @@
+[
+  {"source":"weather-example","area":"example-district","metric":"air_temperature_c","report_type":"forecast","threshold":34},
+  {"source":"weather-example","area":"example-district","metric":"rainfall_mm","report_type":"forecast","threshold":30,"window_minutes":60},
+  {"source":"weather-example","area":"example-district","metric":"pm25_ug_m3","report_type":"observation","threshold":40,"window_minutes":1440}
+]

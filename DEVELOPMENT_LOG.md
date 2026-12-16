@@ -153,3 +153,10 @@
 - Replaced the static coastline with interactive OpenStreetMap tiles and vendored Leaflet 1.9.4. Preserved authorized area markers, links and attribution. The reporting list remains usable if tile requests fail.
 - Verified real tiles, zoom, area popups, blocked-tile fallback, and scoped sign-ins with Chromium. The test used certificate-verified curl to fetch the live tiles because the Cloud Chromium session did not trust its network proxy certificate. No runtime trust changes were made. The standard suite passed 75 tests with two optional tests skipped.
 - Documented external host secrets for provider keys and private device mappings. No provider keys or MAC addresses were collected or stored.
+
+# CHIA WhatsApp Flow intake and questionnaire selection
+
+- Added four versioned exercise Flow JSON examples for heat, rainfall/flood, air quality and community hazards. The symptom flows use radio buttons and a multiple-selection checklist. The hazard flow uses a coarse reporting area and public location type with a PhotoPicker.
+- Added opt-in signed Flow reply ingestion. Hazard reports stay pending with a minimized photo reference available for optional, scoped retrieval. Symptom answers remain in a dedicated pilot table and release closed-day aggregates with small-cell suppression to health and admin reviewers.
+- Configured source, metric, time window and threshold rules select questionnaires for review from verified temperature, rainfall and PM2.5 observations or forecasts. The pilot has no outbound message sender.
+- Verified all four Flow payloads against the MaRa models, including navigation data. The signed webhook regression tested both symptom and hazard intake, replay, role checks, suppressed cells, and all three threshold selections. All 76 automated tests passed with two optional model tests skipped. Chromium passed the four dashboard and account checks. Meta editor validation, live message delivery and live media retrieval are pending.
