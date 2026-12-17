@@ -1,4 +1,5 @@
 import hmac
+import logging
 import os
 from collections import deque
 from contextlib import asynccontextmanager
@@ -7,7 +8,7 @@ from time import monotonic
 from typing import Annotated
 from urllib.error import URLError
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
@@ -23,9 +24,11 @@ from .privacy import VERSION, aliases, local_privacy_flags, minimize
 from .surveillance import SyndromeRule, calibration_pairs, quality_report, screen
 
 from .vulnerability import MET_SERVICE, TOPICS, ResidentConfig, ResidentReport, resident_topics
-from .whatsapp import MAX_EVENT_BYTES, WhatsAppConfig, fetch_photo, reports
+from .whatsapp import MAX_EVENT_BYTES, WhatsAppConfig, fetch_photo, handoff_replies, reports
+from .whatsapp_handoff import send_reply
 
 STATIC = Path(__file__).parent / "static"
+LOGGER = logging.getLogger(__name__)
 
 
 class Source(StrictShape):
@@ -113,6 +116,11 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
                 media_token = os.environ[whatsapp.media_token_env]
                 runtime["media_token"] = media_token
                 secrets.append(media_token)
+            if whatsapp.handoff:
+                token_env = whatsapp.handoff.access_token_env
+                runtime["handoff_token"] = os.environ[token_env]
+                if token_env != whatsapp.media_token_env:
+                    secrets.append(runtime["handoff_token"])
         if any(len(value) < 32 or not value.isascii() for value in secrets) or len(set(secrets)) != len(secrets):
             raise ValueError("Use distinct ASCII tokens of at least 32 characters for each reviewer and source")
         procedures = TypeAdapter(list[Procedure]).validate_json(selected.procedure_file.read_bytes())
@@ -180,11 +188,13 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
         config = selected.resident
         whatsapp = selected.whatsapp
         whatsapp_areas = selected.sources[whatsapp.source].allowed_areas if whatsapp else ()
+        chat_flows = whatsapp.handoff.flow_ids.keys() if whatsapp and whatsapp.handoff else set()
         mesh_source = selected.sources.get(config.meshtastic_source)
         return {
             "whatsapp_number": config.whatsapp_number if whatsapp else None,
             "whatsapp_areas": [area for area in config.areas if area in whatsapp_areas],
             "whatsapp_health_enabled": bool(whatsapp and whatsapp.health_flows_enabled),
+            "whatsapp_health_menu": bool(chat_flows & {"heat", "rainfall", "air_quality"}),
             "official_weather_url": MET_SERVICE,
             "areas": [{"id": key, "label": value} for key, value in config.areas.items()],
             "topics": resident_topics(),
@@ -325,7 +335,7 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
         return PlainTextResponse(challenge)
 
     @app.post("/api/webhooks/whatsapp", include_in_schema=False)
-    async def whatsapp_message(request: Request):
+    async def whatsapp_message(request: Request, background_tasks: BackgroundTasks):
         config = webhook_config()
         body = await bounded_body(request, MAX_EVENT_BYTES)
         received = request.headers.get("X-Hub-Signature-256", "").encode()
@@ -333,12 +343,14 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
         if not hmac.compare_digest(received, expected):
             raise HTTPException(403, "Invalid webhook signature")
         areas = runtime["config"].sources[config.source].allowed_areas
+        stamp = now()
         try:
             records = list(reports(
-                body, config.phone_number_id, areas, now(), config.flows_pilot_enabled,
+                body, config.phone_number_id, areas, stamp, config.flows_pilot_enabled,
                 config.health_flow_areas if config.health_flows_enabled else (),
                 hazard_flows_enabled=config.hazard_flows_enabled,
             ))
+            replies = list(handoff_replies(body, config.phone_number_id, stamp, config.handoff)) if config.handoff else []
         except (ValueError, RecursionError) as error:
             raise HTTPException(400, "Invalid webhook event") from error
         stored = 0
@@ -351,7 +363,20 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
                 _, created = await run_in_threadpool(save_evidence, config.source, record,
                                                      inspect_text=False, flow_metadata=metadata, channel="whatsapp")
             stored += created
+        for identity, address, content, deadline in replies:
+            reference = hmac.digest(runtime["privacy_key"].encode(),
+                                    packed(["whatsapp-reply", config.phone_number_id, identity]).encode(), "sha256").hex()
+            background_tasks.add_task(deliver_reply, config.phone_number_id, reference, address, content, deadline)
         return {"accepted": stored}
+
+    def deliver_reply(phone_number_id, reference, address, content, deadline):
+        stamp = now()
+        if deadline <= stamp or not store.claim_whatsapp_reply(reference, deadline, stamp):
+            return
+        try:
+            send_reply(phone_number_id, runtime["handoff_token"], address, content)
+        except (OSError, ValueError):
+            LOGGER.warning("WhatsApp reply could not be submitted. The resident can send a new keyword.")
 
     def record_review(kind, identity, payload, account):
         try:

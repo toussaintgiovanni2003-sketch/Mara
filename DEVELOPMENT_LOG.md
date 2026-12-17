@@ -203,3 +203,9 @@
 - Added the Meshtastic text report gateway with a dedicated secondary channel, enrolled nodes, approved reporting areas, keyed replay detection and a local queue for hub outages. It forwards coarse reports for human review. The portal can prepare the same report text for Meshtastic and WhatsApp.
 - Verified the actual OpenEMR PHP module's FHIR R4 export through the Health upload using the bundled matching profile. Verified 136 Python tests and both OpenEMR PHP checks with two optional model tests skipped. Chromium checked the phone layout, channel filters, OpenStreetMap tiles, official referrals and pending facility intake with synthetic data.
 - Live deployment requires a Meta reporting callback and published Flows for structured submissions. The Meshtastic gateway needs a two-radio field check and any relays, backup power and authorized radio settings required for the coverage area.
+
+## WhatsApp resident handoff
+
+- Added optional replies to signed inbound `MENU`, `PROFILE`, `HAZARD`, `HEAT`, `RAIN` and `AIR` commands. Profile and hazard links open the intended mobile website sections. Published Flow IDs can be assigned through configuration once their intake modes are enabled.
+- Replies use the signed event's recipient only in memory. A short-lived keyed claim prevents duplicate sends across retries and restarts, and provider failures do not roll back saved reports. Replies are disabled by default.
+- Verified 139 Python tests with two optional model tests skipped. Synthetic webhook tests checked both recipient formats, links, Flow launch payloads, duplicate delivery and provider failure. Chromium checked direct links at phone width. Live Meta activation still requires the published Flow IDs, public resident URL, staffed contact and host secrets. See [WhatsApp handoff](WHATSAPP_HANDOFF.md).

@@ -99,10 +99,15 @@ async function loadPublicConfig() {
         areaSelect.disabled = config.areas.length === 0;
         topicSelect.disabled = config.topics.length === 0;
         updateLink(byId("weather-link"), httpsUrl(config.official_weather_url));
-        const chat = config.whatsapp_number && config.whatsapp_health_enabled ? "https://wa.me/" + config.whatsapp_number : null;
+        const chat = config.whatsapp_number && config.whatsapp_health_enabled
+            ? "https://wa.me/" + config.whatsapp_number + (config.whatsapp_health_menu ? "?text=MENU" : "") : null;
         updateLink(byId("health-chat"), chat);
         byId("health").hidden = byId("health-nav").hidden = !chat;
         updateReporting();
+        const profile = byId("profile");
+        if (location.hash === "#profile" && document.activeElement === profile) {
+            profile.scrollIntoView({block: "start"});
+        }
     } catch {
         byId("hazard-hint").textContent = "Reporting could not load. Try reloading the page.";
     }
