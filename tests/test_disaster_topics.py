@@ -73,11 +73,26 @@ def test_disaster_text_intake_skips_negated_ambiguous_or_unrelated_topics(messag
     assert observation_topic(message) is None
 
 
-def test_hazard_flow_choices_match_parser():
-    flow = EXAMPLES / "flows" / "chia-hazard-pilot.flow.json"
+@pytest.mark.parametrize("flow_name,questionnaire,pilot,enabled", [
+    ("chia-hazard-pilot.flow.json", "chia_hazard_test_v2", True, False),
+    ("chia-hazard-report.flow.json", "chia_hazard_v1", False, True),
+])
+def test_hazard_flow_choices_match_parser(flow_name, questionnaire, pilot, enabled):
+    flow = EXAMPLES / "flows" / flow_name
     components = json.loads(flow.read_text())["screens"][0]["layout"]["children"][0]["children"]
     issue = next(item for item in components if item.get("name") == "issue")
     assert {item["id"] for item in issue["data-source"]} == set(get_args(HazardReportTopic))
+    footer = next(item for item in components if item["type"] == "Footer")
+    payload = footer["on-click-action"]["payload"]
+    assert payload["questionnaire"] == questionnaire
+    answer = {**payload, "area": AREA, "site_type": "other", "issue": "drainage",
+              "observed_when": "just_now", "photos": []}
+    body = event({"type": "interactive", "interactive": {
+        "type": "nfm_reply", "nfm_reply": {"response_json": json.dumps(answer)},
+    }})
+    (report, _, _), = reports(body, "123", [AREA], STAMP, pilot, hazard_flows_enabled=enabled)
+    assert report.topic == "drainage"
+    assert not list(reports(body, "123", [AREA], STAMP, not pilot, hazard_flows_enabled=not enabled))
 
 
 def test_reviewed_disaster_report_reaches_only_matching_brief(tmp_path, monkeypatch):

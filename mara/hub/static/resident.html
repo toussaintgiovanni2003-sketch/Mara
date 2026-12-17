@@ -5,59 +5,56 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="referrer" content="no-referrer">
     <title>MaRa Community</title>
+    <link rel="stylesheet" href="/static/atlas.css">
     <link rel="stylesheet" href="/static/resident.css">
     <script src="/static/resident.js" defer></script>
 </head>
 <body>
 <header class="site-header">
     <div class="shell header-inner">
-        <a class="wordmark" href="/resident" aria-label="MaRa Community home">MaRa <span>Community</span></a>
+        <a class="wordmark" href="/resident" aria-label="MaRa Community home"><i class="atlas-mark" aria-hidden="true"></i>MaRa <span>ATLAS</span></a>
         <nav aria-label="Page sections">
-            <a href="#weather">Weather</a>
-            <a href="#health">Health</a>
-            <a href="#vulnerability">Local risks</a>
+            <a href="#vulnerability">Report a hazard</a>
+            <a href="#health" id="health-nav" hidden>Health check-in</a>
             <a class="profile-nav" href="#profile">My profile</a>
         </nav>
     </div>
 </header>
 <main class="shell">
-    <section id="weather" class="hero" aria-labelledby="resident-title">
-        <div class="hero-copy">
-            <p class="location-label">Trinidad and Tobago</p>
-            <h1 id="resident-title">Community preparedness</h1>
-            <p>Check official weather updates, report local hazards and keep your health essentials ready.</p>
-            <a id="weather-link" class="button light" href="#" target="_blank" rel="noopener noreferrer" hidden>Official weather updates</a>
-        </div>
-        <div class="area-panel">
-            <label for="resident-area">Your reporting area</label>
-            <select id="resident-area" disabled>
-                <option value="">Choose an area</option>
-            </select>
-            <p>Used when you choose to start a hazard report.</p>
-            <p id="resident-status" class="status" role="status"></p>
-        </div>
-    </section>
+    <div class="page-heading">
+        <h1>Community services</h1>
+        <a id="weather-link" class="button outline" href="#" target="_blank" rel="noopener noreferrer" hidden>Official weather updates</a>
+    </div>
 
     <div class="services">
-        <section id="health" class="card">
-            <span class="section-icon" aria-hidden="true">+</span>
-            <h2>Health check-in</h2>
-            <p>Open the CHIA WhatsApp chat to ask about community health check-ins.</p>
-            <a id="health-chat" class="button outline" href="#" target="_blank" rel="noopener noreferrer" hidden>Open CHIA on WhatsApp</a>
-            <p id="health-unavailable" class="status" hidden>WhatsApp check-in is unavailable right now.</p>
-        </section>
         <section id="vulnerability" class="card">
-            <span class="section-icon risk-icon" aria-hidden="true">!</span>
             <h2>Report a local hazard</h2>
-            <p>Choose the condition you observed to find the relevant contact and prepare a report.</p>
-            <label for="resident-topic">What did you observe?</label>
-            <select id="resident-topic" disabled>
-                <option value="">Choose a condition</option>
-            </select>
+            <div class="report-fields">
+                <div><label for="resident-area">Reporting area</label>
+                    <select id="resident-area" disabled><option value="">Choose an area</option></select>
+                </div>
+                <div><label for="resident-topic">Issue</label>
+                    <select id="resident-topic" disabled><option value="">Choose an issue</option></select>
+                </div>
+            </div>
             <p id="topic-agency" class="status" hidden></p>
-            <a id="hazard-chat" class="button primary" href="#" target="_blank" rel="noopener noreferrer" hidden>Start report in WhatsApp</a>
-            <button id="web-report" class="button outline" type="button" hidden>Submit here</button>
+            <div class="report-actions">
+                <a id="hazard-chat" class="button primary" href="#" target="_blank" rel="noopener noreferrer" hidden>Report on WhatsApp</a>
+                <button id="web-report" class="button outline" type="button" hidden>Submit online</button>
+            </div>
+            <details id="mesh-report" class="mesh-report" hidden>
+                <summary>Report with Meshtastic</summary>
+                <label>Message for your community reporting channel
+                    <textarea id="mesh-message" rows="2" readonly></textarea>
+                </label>
+                <button id="mesh-copy" class="button outline" type="button">Copy message</button>
+                <p id="mesh-status" class="status" role="status"></p>
+            </details>
             <p id="hazard-hint" class="status" role="status"></p>
+        </section>
+        <section id="health" class="card" hidden>
+            <h2>Symptom check-in</h2>
+            <a id="health-chat" class="button outline" href="#" target="_blank" rel="noopener noreferrer">Open CHIA on WhatsApp</a>
         </section>
     </div>
 
@@ -65,7 +62,7 @@
         <div class="profile-header">
             <div>
                 <h2 id="profile-title">My health profile</h2>
-                <p>Keep medications, allergies and support needs accessible on this device.</p>
+                <p class="profile-scope">Private on this browser</p>
             </div>
             <span id="profile-state" class="state" aria-live="polite"></span>
         </div>
@@ -78,7 +75,7 @@
                 </label>
                 <button class="button primary" id="access-action" type="submit">Create private profile</button>
             </div>
-            <p id="profile-help" class="status">Choose at least 12 characters. Keep your password safe to reopen your profile.</p>
+            <p id="profile-help" class="status">Use at least 12 characters.</p>
         </form>
 
         <div id="profile-unlocked" hidden>
@@ -125,15 +122,14 @@
         </div>
         <details id="profile-delete" class="delete-profile" hidden>
             <summary>Delete profile from this device</summary>
-            <p>This removes the saved profile from this browser.</p>
             <button class="button danger" id="confirm-delete" type="button">Confirm deletion</button>
         </details>
     </section>
 </main>
 <footer class="site-footer">
     <div class="shell footer-inner">
-        <p>MaRa Climate Resilience Hub</p>
-        <a href="/">Facility and agency reviewer sign-in</a>
+        <p>ATLAS · MaRa</p>
+        <a href="/">Reviewer sign-in</a>
     </div>
 </footer>
 </body>

@@ -2,19 +2,20 @@
 
 import json
 import re
-from hashlib import sha256
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from typing import Annotated
 
 from pydantic import Field, model_validator
 
-from .chia_flows import HEALTH_QUESTIONNAIRES, HazardAnswers, SymptomAnswers
-
+from .chia_flows import (HAZARD_PILOT_QUESTIONNAIRE, HAZARD_QUESTIONNAIRE, HEALTH_QUESTIONNAIRES,
+                         HazardAnswers, SymptomAnswers)
 from .models import Community, DISASTER_TOPIC_HAZARDS, Key, StrictShape
 from .privacy import observation_topic
 
 MAX_EVENT_BYTES = 256 * 1024
 REPORT_HAZARDS = {"road_blockage": "other", "drainage": "flood", "flooding": "flood", **DISASTER_TOPIC_HAZARDS}
+
 
 class WhatsAppConfig(StrictShape):
     source: Key
@@ -22,6 +23,7 @@ class WhatsAppConfig(StrictShape):
     app_secret_env: Key
     verify_token_env: Key
     flows_pilot_enabled: bool = False
+    hazard_flows_enabled: bool = False
     media_token_env: Key | None = None
     health_flows_enabled: bool = False
     health_flow_areas: list[Key] = Field(default_factory=list, max_length=100)
@@ -38,11 +40,15 @@ def objects(container, key):
     return (item for item in value if isinstance(item, dict)) if isinstance(value, list) else ()
 
 
-def reports(body, phone_number_id, areas, stamp, flows_enabled=False, health_areas=()):
+def reports(body, phone_number_id, areas, stamp, flows_enabled=False, health_areas=(), *, hazard_flows_enabled=False):
     event = json.loads(body)
     if not isinstance(event, dict) or event.get("object") != "whatsapp_business_account":
         return
     area_codes = {area.casefold(): area for area in areas}
+    hazard_forms = {
+        HAZARD_QUESTIONNAIRE: hazard_flows_enabled,
+        HAZARD_PILOT_QUESTIONNAIRE: flows_enabled,
+    }
     for entry in objects(event, "entry"):
         for change in objects(entry, "changes"):
             payload = change.get("value")
@@ -62,7 +68,7 @@ def reports(body, phone_number_id, areas, stamp, flows_enabled=False, health_are
                 if expiry <= stamp or observed > stamp + timedelta(minutes=5):
                     continue
                 reference = sha256(identity.encode()).hexdigest()
-                if (flows_enabled or health_areas) and message.get("type") == "interactive":
+                if (flows_enabled or health_areas or hazard_flows_enabled) and message.get("type") == "interactive":
                     answer = flow_response(message)
                     if answer is None:
                         continue
@@ -73,9 +79,11 @@ def reports(body, phone_number_id, areas, stamp, flows_enabled=False, health_are
                         if answer.area in approved:
                             yield answer, reference, observed
                         continue
-                    if not flows_enabled or answer.area not in areas:
+                    if not hazard_forms[answer.questionnaire] or answer.area not in areas:
                         continue
                     metadata = {"site_type": answer.site_type, "observed_when": answer.observed_when}
+                    if answer.questionnaire == HAZARD_QUESTIONNAIRE:
+                        metadata["questionnaire"] = answer.questionnaire
                     if answer.photos:
                         media_id = answer.photos[0].get("id")
                         if isinstance(media_id, str) and re.fullmatch(r"[0-9]{1,32}", media_id):
@@ -116,7 +124,7 @@ def flow_response(message):
         if not isinstance(answers, dict):
             return None
         answers.pop("flow_token", None)
-        if answers.get("questionnaire") == "chia_hazard_test_v2":
+        if answers.get("questionnaire") in (HAZARD_QUESTIONNAIRE, HAZARD_PILOT_QUESTIONNAIRE):
             if answers.get("photos") is None:
                 answers.pop("photos", None)
             return HazardAnswers.model_validate(answers)

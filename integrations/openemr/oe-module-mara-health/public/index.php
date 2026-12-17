@@ -122,13 +122,12 @@ $fields = [
     <header class="header">
         <p class="wordmark">MaRa Health</p>
         <h1>Weekly health report</h1>
-        <p>Review and release weekly clinical totals for the configured reporting area.</p>
         <nav class="health-tools" aria-label="Health reporting tools">
             <a href="import.php">Import a facility FHIR report</a>
             <a href="ocr.php">Digitize a clinical document</a>
         </nav>
         <?php if (!$profilePath): ?>
-            <p class="exercise">Using the sample profile. Configure a facility profile before submitting operational reports.</p>
+            <p class="exercise">Exercise profile · fictional data only</p>
         <?php endif; ?>
     </header>
 

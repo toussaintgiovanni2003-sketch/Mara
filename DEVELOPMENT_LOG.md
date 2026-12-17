@@ -195,3 +195,11 @@
 - Added role-scoped facility upload through approved unstratified FHIR profiles. Closed-week validation, coverage and suppression run before an upload enters the Health review queue. Identical retries reuse the original receipt and uploader provenance.
 - All 112 Python tests passed with two optional model tests skipped. Chromium verified the resident portal at phone width, WhatsApp report prefills, WASA and TEMA referrals, web intake, vulnerability filtering, facility upload and the pending Health record. Profile lock, unlock, edit, password change and deletion were checked with synthetic data.
 - Deployment still requires the approved WhatsApp callback and published Flows, authorized reporting profiles for live facility data, and agreement with agencies on how to handle referrals.
+
+## ATLAS interface and community reporting channels
+
+- Applied the ATLAS navy, teal and white palette to the resident portal, private hub and OpenEMR facility screens. Shortened labels and surfaced the facility upload directly in Health.
+- Restricted WhatsApp report links to configured reporting areas. Signed text and authorized hazard Flow replies appear in the Vulnerability queue by channel. Personal health profiles stay encrypted in the resident's browser. WhatsApp has no profile access or account linking.
+- Added the Meshtastic text report gateway with a dedicated secondary channel, enrolled nodes, approved reporting areas, keyed replay detection and a local queue for hub outages. It forwards coarse reports for human review. The portal can prepare the same report text for Meshtastic and WhatsApp.
+- Verified the actual OpenEMR PHP module's FHIR R4 export through the Health upload using the bundled matching profile. Verified 136 Python tests and both OpenEMR PHP checks with two optional model tests skipped. Chromium checked the phone layout, channel filters, OpenStreetMap tiles, official referrals and pending facility intake with synthetic data.
+- Live deployment requires a Meta reporting callback and published Flows for structured submissions. The Meshtastic gateway needs a two-radio field check and any relays, backup power and authorized radio settings required for the coverage area.

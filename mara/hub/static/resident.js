@@ -4,6 +4,8 @@ const byId = id => document.getElementById(id);
 const areaSelect = byId("resident-area");
 const topicSelect = byId("resident-topic");
 const webReport = byId("web-report");
+const meshReport = byId("mesh-report");
+const meshMessage = byId("mesh-message");
 const profileForm = byId("profile-fields");
 const profileFields = {
     name: 120,
@@ -64,16 +66,18 @@ function updateReporting() {
         }
     }
 
-    const chat = config?.whatsapp_number;
-    const prefill = complete && chat ? encodeURIComponent(area + " | " + topic.prompt) : null;
-    updateLink(byId("hazard-chat"), prefill ? "https://wa.me/" + chat + "?text=" + prefill : null);
+    const chat = config?.whatsapp_areas.includes(area) ? config.whatsapp_number : null;
+    const message = complete ? area + " | " + topic.prompt : "";
+    updateLink(byId("hazard-chat"), message && chat ? "https://wa.me/" + chat + "?text=" + encodeURIComponent(message) : null);
+    meshReport.hidden = !message || !config?.meshtastic_areas.includes(area);
+    meshMessage.value = meshReport.hidden ? "" : message;
+    byId("mesh-status").textContent = "";
+    if (meshReport.hidden) meshReport.open = false;
     webReport.hidden = !config?.web_reporting;
     webReport.disabled = !complete || submitting || Boolean(draftReport?.saved);
-    if (!complete && Boolean(config?.web_reporting || chat)) {
-        byId("hazard-hint").textContent = "Choose an area and a condition to start a report.";
-    } else {
-        byId("hazard-hint").textContent = "";
-    }
+    const channels = config?.web_reporting || (config?.whatsapp_number && config.whatsapp_areas.length) || config?.meshtastic_areas.length;
+    byId("hazard-hint").textContent = !channels ? "Reporting is unavailable." :
+        complete && !chat && !config.web_reporting && meshReport.hidden ? "Reporting is unavailable in this area." : "";
 }
 
 async function loadPublicConfig() {
@@ -85,6 +89,8 @@ async function loadPublicConfig() {
             ...settings,
             whatsapp_number: typeof settings.whatsapp_number === "string" && /^\d{8,15}$/.test(settings.whatsapp_number)
                 ? settings.whatsapp_number : null,
+            whatsapp_areas: Array.isArray(settings.whatsapp_areas) ? settings.whatsapp_areas : [],
+            meshtastic_areas: Array.isArray(settings.meshtastic_areas) ? settings.meshtastic_areas : [],
             areas: Array.isArray(settings.areas) ? settings.areas : [],
             topics: Array.isArray(settings.topics) ? settings.topics : [],
         };
@@ -93,17 +99,12 @@ async function loadPublicConfig() {
         areaSelect.disabled = config.areas.length === 0;
         topicSelect.disabled = config.topics.length === 0;
         updateLink(byId("weather-link"), httpsUrl(config.official_weather_url));
-        const chat = config.whatsapp_number ? "https://wa.me/" + config.whatsapp_number : null;
+        const chat = config.whatsapp_number && config.whatsapp_health_enabled ? "https://wa.me/" + config.whatsapp_number : null;
         updateLink(byId("health-chat"), chat);
-        byId("health-unavailable").hidden = Boolean(chat);
+        byId("health").hidden = byId("health-nav").hidden = !chat;
         updateReporting();
-        if (!chat && !config.web_reporting) {
-            byId("hazard-hint").textContent = "Community reporting is unavailable right now.";
-        }
     } catch {
-        byId("resident-status").textContent = "Community options could not load.";
-        byId("health-unavailable").hidden = false;
-        byId("hazard-hint").textContent = "Community reporting is unavailable right now.";
+        byId("hazard-hint").textContent = "Reporting could not load. Try reloading the page.";
     }
 }
 
@@ -131,13 +132,25 @@ webReport.addEventListener("click", async () => {
         const receipt = await response.json();
         if (typeof receipt.id !== "string") throw new Error("Invalid receipt");
         draftReport.saved = true;
-        status.textContent = "Your report was saved for review.";
+        status.textContent = "Report saved for review.";
     } catch {
-        status.textContent = "Your report could not be confirmed. Try again with the same area and condition.";
+        status.textContent = "Unable to confirm. Retry with the same area and issue.";
     } finally {
         submitting = false;
         areaSelect.disabled = topicSelect.disabled = false;
         webReport.disabled = Boolean(draftReport?.saved);
+    }
+});
+
+byId("mesh-copy").addEventListener("click", async () => {
+    if (!meshMessage.value) return;
+    const status = byId("mesh-status");
+    try {
+        await navigator.clipboard.writeText(meshMessage.value);
+        status.textContent = "Message copied.";
+    } catch {
+        meshMessage.select();
+        status.textContent = "Copy the selected message.";
     }
 });
 
@@ -211,9 +224,7 @@ function renderProfile() {
     byId("profile-password").minLength = saved ? 1 : 12;
     byId("profile-password").autocomplete = saved ? "current-password" : "new-password";
     byId("access-action").textContent = saved ? "Unlock profile" : "Create private profile";
-    byId("profile-help").textContent = saved
-        ? "Enter the password you chose for this profile."
-        : "Choose at least 12 characters. Keep your password safe to reopen your profile.";
+    byId("profile-help").textContent = saved ? "" : "Use at least 12 characters.";
     if (!available) {
         byId("profile-message").textContent = "Private profile access requires a secure HTTPS connection.";
     }

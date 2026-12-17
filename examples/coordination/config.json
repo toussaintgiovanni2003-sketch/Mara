@@ -34,6 +34,23 @@
   },
   "model": "qwen3:4b",
   "privacy_model_enabled": false,
+  "facility_upload_profiles": {
+    "openemr-example": {
+      "source": "health-example",
+      "profile": {
+        "area": "example-district",
+        "indicator": "fictional-fever",
+        "case_definition": "exercise-v1",
+        "cohort_version": "clinic-cohort-v1",
+        "care_setting": "health_center",
+        "measure_type": "symptom_encounters",
+        "hazard": "other",
+        "fhir_measure": "https://example.invalid/Measure/fictional-fever-v1",
+        "minimum_release": 11,
+        "validity_days": 14
+      }
+    }
+  },
   "syndrome_rules": [
     {
       "version": "exercise-fever-v1",

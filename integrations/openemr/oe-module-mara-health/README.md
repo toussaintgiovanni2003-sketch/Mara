@@ -20,7 +20,7 @@ Use one transfer path for each weekly release. Keep the release timestamp and an
 | **Preview release** | Checks the closed ISO week in UTC, the release timestamp, totals and reporting coverage. The preview shows the release status and includes encounter totals only when releasable. |
 | **Send to MaRa** | Sends one normalized Health record over HTTPS or to a same-host loopback HTTP address. MaRa returns an evidence ID and queues a new report for Health review. |
 | **Download MaRa JSON** | Downloads a normalized JSON array for the existing `json` connector. This path supports reported, suppressed and missing releases. |
-| **Download FHIR summary** | Downloads one FHIR R4 summary MeasureReport for releasable totals when the reporting profile names a canonical measure. Pass the two site counts to the existing `health-export --format fhir` connector. Use MaRa JSON to transfer missing or suppressed returns. |
+| **Download FHIR summary** | Downloads one FHIR R4 summary MeasureReport when the reporting profile names a canonical measure. In MaRa's Health dashboard, select the matching approved profile, upload this file and enter the same site counts. The `health-export --format fhir` connector also accepts this file and site counts. Use MaRa JSON to transfer missing or suppressed returns. |
 
 Configure direct submission in the **OpenEMR web server or PHP worker environment**. Set `MARA_OPENEMR_HUB` to the MaRa origin, `MARA_OPENEMR_SOURCE` to the registered Health source name, and `MARA_OPENEMR_SOURCE_TOKEN` in the host secret store. Enable PHP's HTTP stream wrapper (`allow_url_fopen`) for direct submission. The module keeps TLS verification enabled and declines redirects. Without those settings, staff can preview and download reports.
 
