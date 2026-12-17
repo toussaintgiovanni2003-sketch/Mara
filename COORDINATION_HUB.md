@@ -5,9 +5,10 @@ The hub is a private climate resilience workspace for hazard monitoring, prepare
 | Input | Supported now | Boundary |
 | --- | --- | --- |
 | CHIP weather | Open-Meteo hourly temperature and precipitation connector; normalized JSON push or HTTPS pull for other providers | Open-Meteo records are model data, not official Trinidad and Tobago warnings. Meteorological service adapters need an authorized feed and a mapping to the normalized schema. |
-| CHIP health | Authenticated normalized JSON push or HTTPS pull; source-side FHIR summary MeasureReport and openEHR aggregate connectors | No patient records. An upstream custodian owns aggregation, reporting periods, case definitions and suppression. The prototype rejects counts below 11, which is an input check rather than a disclosure-control policy. No live OpenEMR or DHIS2 connection is configured. |
-| CHIA community reporting | Same scoped API for registered apps or reviewed provider gateways | The optional WhatsApp Cloud API webhook verifies signed text events and maps selected observations to approved area codes. Voice, media and personal health reporting are outside this interface. |
-| MaRa receiver | Optional USB Meshtastic receiver using existing signed bench frames and authorized peer fingerprints | A radio replay uses the original ID. It cannot establish observation time from a frame that lacks it. USB testing and frequency/channel approval remain pending. No automatic ham gateway or outbound send. |
+| CHIP health | Normalized JSON feeds, FHIR summary MeasureReport uploads, OpenEMR module and openEHR aggregate connectors | The source custodian owns case definitions, reporting periods, suppression and the approval to release facility totals. |
+| CHIA disaster vulnerability | Registered apps, resident web reports, WhatsApp text and hazard Flows, and MaRa receiver reports | The reviewer verifies each report. Shared reporting areas are coarse, and records start pending. |
+| CHIA symptom check-ins | WhatsApp Flows for symptoms related to heat, rainfall and air quality | Voluntary responses contribute to suppressed aggregates and remain separate from clinic data. |
+| MaRa receiver | Optional USB gateway for Meshtastic text hazard reports and a separate receiver for signed MaRa bench frames | Text reports enter pending review. Shared-channel and node checks provide limited identity assurance. Physical radios, coverage and permitted radio settings require field verification. |
 
 ## Start a private hub
 
@@ -34,7 +35,7 @@ See `/docs` for the normalized evidence schema. One token is bound to one config
 ## Review workspace
 
 - **Overview** shows source freshness and a Trinidad and Tobago map with switchable climate, ground and health layers. Configure area labels and representative coordinates under `map_areas`. The count beside a marker is the number of retained records. No reported conditions are inferred from the lack of a marker or record. The map loads the OpenStreetMap basemap in the browser. The coverage list remains usable when tiles are unavailable. The tile service receives tile requests for the map viewport. Report records, reviewer tokens and marker data remain in MaRa.
-- **Climate & local weather** shows forecasts and instrument observations. **Community reports** shows observations from approved apps, WhatsApp and the MaRa receiver. **Health reports** is an independent inbox for aggregate symptom reports and associated source status.
+- **Weather** shows forecasts, instrument observations and source quality. **Vulnerability** shows water interruptions, blocked drains and roads, flooding, wildfire, landslides, coastal erosion and extreme heat impacts from approved sources. **Health** shows facility aggregates, WhatsApp symptom totals and reporting coverage.
 - **Data quality** checks reporting coverage, comparable feeds, exercise symptom thresholds and verified forecast-to-observation pairs. Pairs must have the same area, metric, validity time and rainfall interval. The display reports the difference without automatically adjusting the source forecast.
 - **Plans & warnings** shows cited planning tasks and allows preparation of a short draft from an approved climate brief. Evidence is checked again for validity and withdrawal. The displayed length is UTF-8 text size before any radio framing; actual fit, transmission and receipt are separate validation tasks.
 
@@ -61,6 +62,22 @@ python -m mara.hub.connectors --hub http://127.0.0.1:3000 \
 
 For a receiver beside the radio, install `requirements-bench.txt` and use `python -m mara.hub.receiver --help`. Supply the verified peer fingerprint, dedicated secondary channel, local and remote radio configuration, and a separate receiver database. Use the setup guidance in [RADIO_BENCH.md](RADIO_BENCH.md). The receiver verifies the signed bench check-in, then minimizes its name and prose before local storage and forwarding. A separate forwarding loop retries stored unexpired check-ins if the hub is temporarily unavailable. On restart it replays any unexpired records and relies on hub deduplication. An application acknowledgement and dissemination adapter are later work. Configure only approved frequencies, equipment and channels after local verification.
 
+## Configure the resident portal
+
+Open `/resident` for local weather links, voluntary reporting and a private health profile. The profile is encrypted in the browser and requires a password to reopen. It stays in that browser profile. Clearing site storage or forgetting the password makes it inaccessible. Use HTTPS or localhost for the browser cryptography. The WhatsApp Health chat is a separate voluntary reporting path.
+
+In the hub configuration, set `resident.areas` to a map of coarse area codes and display names. Set `resident.whatsapp_number` to the public reporting number, including country code, using digits only. To receive signed replies, also configure the Meta webhook for the same reporting service. To enable web reports, set `resident.report_source` to a dedicated registered `community` source and allow all listed areas in that source. The public form submits only the selected area and issue with a retry ID. Add deployment-level traffic limits before routing it over public HTTPS.
+
+Set `resident.meshtastic_source` to a separate registered `community` source to show the Meshtastic message option in that source's allowed areas. The gateway accepts the same `AREA | ISSUE` text as WhatsApp. Once the gateway forwards a saved report, reviewers can filter by Meshtastic in Vulnerability. Use the [Meshtastic setup guide](RADIO_BENCH.md#community-reporting-gateway).
+
+The portal and reviewer queue suggest WASA for water interruptions, the Fire Service for wildfire, and local Disaster Management Units for other community impacts. Configure a `resident.local_agencies` entry for any area that has a different lead, with `team`, `agency` and an official HTTPS `agency_url`. For a Tobago area, use the Tobago Emergency Management Agency where appropriate. A reviewer handles any referral through the agency's authorized channel.
+
+## Enable facility uploads in the Health dashboard
+
+Add an entry under `facility_upload_profiles` for each approved reporting measure. Each entry requires a `source` pointing to a registered Health source, and a `profile` using the [aggregate profile fields](examples/coordination/health-profile.json) plus `care_setting` and `measure_type`. The approved Health source must allow the profile's `area`.
+
+In OpenEMR's weekly report, preview the aggregate and select **Download FHIR summary**. Health and Admin reviewers can choose the matching profile under **Facility report** in MaRa, select the downloaded FHIR R4 summary `MeasureReport`, and enter the same reporting and expected site counts. The sample MaRa and OpenEMR profiles match. The file must use the approved measure URL, a completed Monday–Sunday UTC week and a release timestamp. The hub suppresses small counts before persistence, records the uploading reviewer and returns the existing receipt for an identical retry. Reviewers verify the release through the Health queue. Use one transfer path per facility release. Use OpenEMR for clinical records and OCR.
+
 ## Enable WhatsApp community intake
 
 Configure a Meta WhatsApp Cloud API app and a reporting number. In a local copy of the hub configuration, add a dedicated community source with its own `token_env` and approved coarse `allowed_areas`. Add the following top-level block, substituting that source name and the Meta **phone number ID** from the dashboard.
@@ -76,7 +93,11 @@ Configure a Meta WhatsApp Cloud API app and a reporting number. In a local copy 
 
 Set the app secret, a generated verification token and the source token through the host's secret configuration. Route only `/api/webhooks/whatsapp` over public HTTPS to the hub and keep the review workspace private. Omit query strings and bodies from webhook logs, including reverse-proxy access logs, because Meta sends the verification token in the handshake query. The Uvicorn webhook listener can use `--no-access-log`. In the Meta dashboard, register that callback URL, enter the matching verification token, subscribe to `messages`, and send a fictional report with the test number.
 
-Use text such as `example-district | clogged drain` or `example-district | street blocked`. The webhook accepts one supported observation per message in an approved area code. It retains the controlled topic, coarse area, rounded time and a deduplication alias. A new record starts pending review. An HTTP acknowledgement refers to webhook handling only. Sender numbers, raw bodies and media are excluded from persistence, and the prototype sends no WhatsApp reply. Real activation requires the Meta-side number and callback registration. [Meta WhatsApp Cloud API documentation](https://developers.facebook.com/docs/whatsapp/cloud-api/)
+The `/resident` reporting form opens a WhatsApp draft for areas allowed by the configured webhook source. Residents can also save the reporting number in WhatsApp and send `example-district | clogged drain` or `example-district | wildfire` directly. Send one observation per message and use a published reporting area code. The Vulnerability queue shows incoming records as pending and labels the channel. MaRa retains the controlled topic, coarse area, rounded time and a deduplication alias. Sender numbers and raw message text stay outside the hub database. Personal health profiles open only through `/resident` in the resident's browser. The WhatsApp webhook has no profile access or account linking.
+
+For a structured hazard report, import [the hazard Flow example](examples/coordination/flows/chia-hazard-report.flow.json) into WhatsApp Manager, replace its sample area options with your approved codes and display names, and set `whatsapp.hazard_flows_enabled` to true. Use a Meta test number to preview the Flow and verify the signed reply in the Vulnerability queue before publishing it. Deliver the published Flow through an interactive Flow message or approved template. The click-to-chat report works with text as soon as the callback and reporting number are configured. [Meta WhatsApp Cloud API documentation](https://developers.facebook.com/docs/whatsapp/cloud-api/)
+
+For the optional inbound `MENU`, `PROFILE` and published Flow launch commands, configure the [WhatsApp handoff](WHATSAPP_HANDOFF.md). The handoff is disabled by default.
 
 ## Agent and human review
 

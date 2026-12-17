@@ -17,6 +17,13 @@ TOPIC_ACTIONS = {
     "drainage": "verify_observation", "road_blockage": "verify_access", "flooding": "verify_observation",
     "access": "verify_access", "power": "verify_site_power", "communications": "verify_connectivity",
     "shelter": "verify_shelter", "supplies": "verify_supplies", "other": "verify_observation",
+    "water_service_disruption": "verify_water_service", "wildfire": "verify_wildfire_report",
+    "heat_impact": "verify_observation", "landslide": "verify_observation", "coastal_erosion": "verify_observation",
+}
+
+TOPIC_RATIONALES = {
+    "water_service_disruption": "Check the reported interruption and affected area with the water service provider.",
+    "wildfire": "Check the reported fire and affected area with the designated fire authority.",
 }
 
 
@@ -42,8 +49,9 @@ def baseline(evidence):
     for row in evidence:
         match row["kind"]:
             case "community":
-                action = TOPIC_ACTIONS[row["payload"]["topic"]]
-                rationale = "Verify the reported constraint and how it affects the options under review."
+                topic = row["payload"]["topic"]
+                action = TOPIC_ACTIONS.get(topic, "verify_observation")
+                rationale = TOPIC_RATIONALES.get(topic, "Verify the reported constraint and how it affects the options under review.")
             case "weather":
                 action = "review_forecast"
                 rationale = "Check the source, valid time, and relevance to this planning area."

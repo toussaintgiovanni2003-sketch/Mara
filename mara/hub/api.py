@@ -1,27 +1,34 @@
 import hmac
+import logging
 import os
+from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
+from time import monotonic
 from typing import Annotated
 from urllib.error import URLError
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field, TypeAdapter
 from starlette.concurrency import run_in_threadpool
 
-from .chia_flows import ActivationRule, SymptomAnswers
+from .chia_flows import HAZARD_QUESTIONNAIRE, ActivationRule, SymptomAnswers
 from .database import Conflict, HubStore, now, packed
+from .facility_intake import FacilityUpload, FacilityUploadProfile, normalize_facility_upload
 from .models import BriefRequest, Community, DraftReview, Evidence, FollowUp, Key, Kind, Procedure, Review, StrictShape
 from .planner import assess_options, ollama_status, plan, retrieve
 from .privacy import VERSION, aliases, local_privacy_flags, minimize
 from .surveillance import SyndromeRule, calibration_pairs, quality_report, screen
 
-from .whatsapp import MAX_EVENT_BYTES, WhatsAppConfig, fetch_photo, reports
+from .vulnerability import MET_SERVICE, TOPICS, ResidentConfig, ResidentReport, resident_topics
+from .whatsapp import MAX_EVENT_BYTES, WhatsAppConfig, fetch_photo, handoff_replies, reports
+from .whatsapp_handoff import send_reply
 
 STATIC = Path(__file__).parent / "static"
+LOGGER = logging.getLogger(__name__)
 
 
 class Source(StrictShape):
@@ -54,6 +61,8 @@ class Config(StrictShape):
     map_areas: dict[Key, MapArea] = Field(default_factory=dict)
     syndrome_rules: list[SyndromeRule] = Field(default_factory=list)
     whatsapp: WhatsAppConfig | None = None
+    resident: ResidentConfig = Field(default_factory=ResidentConfig)
+    facility_upload_profiles: dict[Key, FacilityUploadProfile] = Field(default_factory=dict, max_length=100)
     chia_activation_rules: list[ActivationRule] = Field(default_factory=list, max_length=100)
     model: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_.:/-]{1,96}$")] | None = None
 
@@ -61,6 +70,7 @@ class Config(StrictShape):
 def create_app(config: Config | None = None, database: Path | None = None) -> FastAPI:
     store = HubStore(database or Path(os.environ.get("MARA_HUB_DB", "data/coordination.sqlite3")))
     runtime = {}
+    resident_submissions = deque()
 
     @asynccontextmanager
     async def lifespan(app):
@@ -75,6 +85,22 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
         secrets = [privacy_key, *(secret for _, _, secret in accounts), *(secret for _, secret in sources.values())]
         if any(entry.kind == "community" and not entry.allowed_areas for entry, _ in sources.values()):
             raise ValueError("Community sources need an approved coarse area allowlist")
+        if selected.resident.report_source:
+            linked = selected.sources.get(selected.resident.report_source)
+            if (linked is None or linked.kind != "community" or not selected.resident.areas
+                    or not selected.resident.areas.keys() <= set(linked.allowed_areas)):
+                raise ValueError("Resident intake requires a community source approved for all listed areas")
+            if selected.whatsapp and selected.whatsapp.source == selected.resident.report_source:
+                raise ValueError("Resident web and WhatsApp intake require separate provenance sources")
+        if mesh_source := selected.resident.meshtastic_source:
+            linked = selected.sources.get(mesh_source)
+            if (linked is None or linked.kind != "community" or mesh_source == selected.resident.report_source
+                    or (selected.whatsapp and mesh_source == selected.whatsapp.source)):
+                raise ValueError("Meshtastic requires a dedicated community source")
+        for upload in selected.facility_upload_profiles.values():
+            linked = selected.sources.get(upload.source)
+            if linked is None or linked.kind != "health" or upload.profile.area not in linked.allowed_areas:
+                raise ValueError("Facility upload requires a registered health source and approved area")
         if selected.privacy_model_enabled and not selected.model:
             raise ValueError("Privacy model opt-in requires a local model")
         if selected.whatsapp:
@@ -90,6 +116,11 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
                 media_token = os.environ[whatsapp.media_token_env]
                 runtime["media_token"] = media_token
                 secrets.append(media_token)
+            if whatsapp.handoff:
+                token_env = whatsapp.handoff.access_token_env
+                runtime["handoff_token"] = os.environ[token_env]
+                if token_env != whatsapp.media_token_env:
+                    secrets.append(runtime["handoff_token"])
         if any(len(value) < 32 or not value.isascii() for value in secrets) or len(set(secrets)) != len(secrets):
             raise ValueError("Use distinct ASCII tokens of at least 32 characters for each reviewer and source")
         procedures = TypeAdapter(list[Procedure]).validate_json(selected.procedure_file.read_bytes())
@@ -147,6 +178,92 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
     def home():
         return FileResponse(STATIC / "index.html")
 
+    @app.get("/resident", include_in_schema=False)
+    def resident_page():
+        return FileResponse(STATIC / "resident.html")
+
+    @app.get("/api/resident/config")
+    def resident_config():
+        selected = runtime["config"]
+        config = selected.resident
+        whatsapp = selected.whatsapp
+        whatsapp_areas = selected.sources[whatsapp.source].allowed_areas if whatsapp else ()
+        chat_flows = whatsapp.handoff.flow_ids.keys() if whatsapp and whatsapp.handoff else set()
+        mesh_source = selected.sources.get(config.meshtastic_source)
+        return {
+            "whatsapp_number": config.whatsapp_number if whatsapp else None,
+            "whatsapp_areas": [area for area in config.areas if area in whatsapp_areas],
+            "whatsapp_health_enabled": bool(whatsapp and whatsapp.health_flows_enabled),
+            "whatsapp_health_menu": bool(chat_flows & {"heat", "rainfall", "air_quality"}),
+            "official_weather_url": MET_SERVICE,
+            "areas": [{"id": key, "label": value} for key, value in config.areas.items()],
+            "topics": resident_topics(),
+            "local_agencies": config.local_agencies,
+            "meshtastic_areas": [area for area in config.areas if mesh_source and area in mesh_source.allowed_areas],
+            "web_reporting": bool(config.report_source),
+        }
+
+    async def bounded_body(request, maximum):
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > maximum:
+                raise HTTPException(413, "Submission is too large")
+            body.extend(chunk)
+        return body
+
+    @app.post("/api/resident/report", status_code=201)
+    async def resident_report(request: Request, response: Response):
+        config = runtime["config"].resident
+        if not config.report_source:
+            raise HTTPException(404, "Web reporting is disabled")
+        stamp = monotonic()
+        while resident_submissions and stamp - resident_submissions[0] >= 60:
+            resident_submissions.popleft()
+        if len(resident_submissions) >= 120:
+            raise HTTPException(429, "Web reporting is busy. Try again shortly.", headers={"Retry-After": "60"})
+        resident_submissions.append(stamp)
+        body = await bounded_body(request, 2048)
+        try:
+            submission = ResidentReport.model_validate_json(body)
+        except ValueError as error:
+            raise HTTPException(422, "Use the reporting area and topic choices") from error
+        if submission.area not in config.areas or submission.topic not in TOPICS:
+            raise HTTPException(422, "Use an approved area and reporting topic")
+        evidence = submission.evidence(now())
+        row, created = await run_in_threadpool(
+            save_evidence, config.report_source, evidence, inspect_text=False,
+            stable_input=submission.model_dump_json(), channel="web",
+        )
+        response.status_code = 201 if created else 200
+        return {"id": row["id"], "decision": row["decision"], "replay": not created}
+
+    @app.get("/api/health/facility-profiles")
+    def facility_profiles(account: Account):
+        if account[1] not in (None, "health"):
+            raise HTTPException(403, "Health review role required")
+        return [{"id": key, "source": configured.source, "area": configured.profile.area,
+                 "indicator": configured.profile.indicator, "measure": configured.profile.fhir_measure}
+                for key, configured in runtime["config"].facility_upload_profiles.items()]
+
+    @app.post("/api/health/facility-upload", status_code=201)
+    async def facility_upload(request: Request, response: Response, account: Account):
+        if account[1] not in (None, "health"):
+            raise HTTPException(403, "Health review role required")
+        body = await bounded_body(request, 65_536)
+        try:
+            upload = FacilityUpload.model_validate_json(body)
+            configured = runtime["config"].facility_upload_profiles.get(upload.profile)
+            if configured is None:
+                raise HTTPException(404, "Reporting profile not found")
+            evidence = normalize_facility_upload(upload, configured, now=now())
+        except ValueError as error:
+            raise HTTPException(422, "Use the approved aggregate MeasureReport, closed week and site coverage") from error
+        row, created = await run_in_threadpool(
+            save_evidence, configured.source, evidence, uploaded_by=account[0],
+        )
+        response.status_code = 201 if created else 200
+        return {"id": row["id"], "decision": row["decision"], "replay": not created, "state": evidence.state}
+
     app.mount("/static", StaticFiles(directory=STATIC), name="hub-static")
 
     @app.post("/api/ingest/{source}", status_code=201)
@@ -170,12 +287,16 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
         response.status_code = 201 if created else 200
         return {"id": row["id"], "decision": row["decision"], "replay": not created}
 
-    def save_evidence(source, evidence, *, inspect_text=True, flow_metadata=None):
-        privacy = None
+    def save_evidence(source, evidence, *, inspect_text=True, flow_metadata=None,
+                      stable_input=None, uploaded_by=None, channel=None):
+        privacy = {"uploaded_by": uploaded_by} if uploaded_by else None
         digest = None
         if isinstance(evidence, Community):
             config = runtime["config"]
             identity, digest = aliases(runtime["privacy_key"], source, evidence)
+            if stable_input is not None:
+                fingerprint = packed([source, stable_input])
+                digest = hmac.digest(runtime["privacy_key"].encode(), fingerprint.encode(), "sha256").hex()
             original = evidence.text
             evidence, flags = minimize(evidence, identity)
             privacy = {"version": VERSION, "flags": flags, "mode": "rules"}
@@ -190,6 +311,8 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
                     privacy = {"version": VERSION, "flags": sorted(set(flags + model_flags)), "mode": "local-model"}
                 except (URLError, OSError, ValueError, TypeError, KeyError, AttributeError):
                     privacy["mode"] = "rules:model_unavailable_or_invalid"
+            if channel:
+                privacy["channel"] = channel
         try:
             return store.ingest(source, evidence, privacy=privacy, input_digest=digest)
         except Conflict as error:
@@ -212,21 +335,22 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
         return PlainTextResponse(challenge)
 
     @app.post("/api/webhooks/whatsapp", include_in_schema=False)
-    async def whatsapp_message(request: Request):
+    async def whatsapp_message(request: Request, background_tasks: BackgroundTasks):
         config = webhook_config()
-        body = bytearray()
-        async for chunk in request.stream():
-            if len(body) + len(chunk) > MAX_EVENT_BYTES:
-                raise HTTPException(413, "Webhook body too large")
-            body.extend(chunk)
+        body = await bounded_body(request, MAX_EVENT_BYTES)
         received = request.headers.get("X-Hub-Signature-256", "").encode()
         expected = b"sha256=" + hmac.digest(runtime["webhook_secret"].encode(), body, "sha256").hex().encode()
         if not hmac.compare_digest(received, expected):
             raise HTTPException(403, "Invalid webhook signature")
         areas = runtime["config"].sources[config.source].allowed_areas
+        stamp = now()
         try:
-            records = list(reports(body, config.phone_number_id, areas, now(), config.flows_pilot_enabled,
-                                   config.health_flow_areas if config.health_flows_enabled else ()))
+            records = list(reports(
+                body, config.phone_number_id, areas, stamp, config.flows_pilot_enabled,
+                config.health_flow_areas if config.health_flows_enabled else (),
+                hazard_flows_enabled=config.hazard_flows_enabled,
+            ))
+            replies = list(handoff_replies(body, config.phone_number_id, stamp, config.handoff)) if config.handoff else []
         except (ValueError, RecursionError) as error:
             raise HTTPException(400, "Invalid webhook event") from error
         stored = 0
@@ -237,9 +361,22 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
                 created = await run_in_threadpool(store.add_chia_checkin, reference, observed, record)
             else:
                 _, created = await run_in_threadpool(save_evidence, config.source, record,
-                                                     inspect_text=False, flow_metadata=metadata)
+                                                     inspect_text=False, flow_metadata=metadata, channel="whatsapp")
             stored += created
+        for identity, address, content, deadline in replies:
+            reference = hmac.digest(runtime["privacy_key"].encode(),
+                                    packed(["whatsapp-reply", config.phone_number_id, identity]).encode(), "sha256").hex()
+            background_tasks.add_task(deliver_reply, config.phone_number_id, reference, address, content, deadline)
         return {"accepted": stored}
+
+    def deliver_reply(phone_number_id, reference, address, content, deadline):
+        stamp = now()
+        if deadline <= stamp or not store.claim_whatsapp_reply(reference, deadline, stamp):
+            return
+        try:
+            send_reply(phone_number_id, runtime["handoff_token"], address, content)
+        except (OSError, ValueError):
+            LOGGER.warning("WhatsApp reply could not be submitted. The resident can send a new keyword.")
 
     def record_review(kind, identity, payload, account):
         try:
@@ -254,6 +391,9 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
         return {
             **store.dashboard(account[1]),
             "account": {"name": account[0], "stream": account[1]},
+            "vulnerability_topics": resident_topics() if account[1] in (None, "community") else [],
+            "local_agencies": runtime["config"].resident.local_agencies if account[1] in (None, "community") else {},
+            "meshtastic_source": runtime["config"].resident.meshtastic_source if account[1] in (None, "community") else None,
             "whatsapp_configured": account[1] in (None, "community") and runtime["config"].whatsapp is not None,
         }
 
@@ -263,14 +403,19 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
             raise HTTPException(403, "Community review role required")
         config = runtime["config"].whatsapp
         token = runtime.get("media_token")
-        if not config or not config.flows_pilot_enabled or not token:
+        if not config or not token or not (config.flows_pilot_enabled or config.hazard_flows_enabled):
             raise HTTPException(404, "Photo retrieval is disabled")
         row = store.get_evidence(identity)
         if row is None or row["kind"] != "community" or row["source"] != config.source:
             raise HTTPException(404, "Report not found")
-        media_id = row["privacy"].get("flow", {}).get("media_id")
+        flow = (row["privacy"] or {}).get("flow", {})
+        media_id = flow.get("media_id")
         if not media_id:
             raise HTTPException(404, "Report has no WhatsApp photo")
+        flow_enabled = (config.hazard_flows_enabled if flow.get("questionnaire") == HAZARD_QUESTIONNAIRE
+                        else config.flows_pilot_enabled)
+        if not flow_enabled:
+            raise HTTPException(404, "Photo retrieval is disabled for this questionnaire")
         try:
             body, mime = fetch_photo(media_id, config.phone_number_id, token)
         except (OSError, ValueError, KeyError, TypeError, AttributeError):

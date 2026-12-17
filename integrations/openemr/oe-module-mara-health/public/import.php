@@ -96,17 +96,16 @@ try {
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Import FHIR Summary · MaRa Health</title>
+    <title>Facility report · MaRa Health</title>
     <link rel="stylesheet" href="report.css">
 </head>
 <body>
 <main>
     <header class="header">
         <p class="wordmark">MaRa Health</p>
-        <h1>Import a FHIR summary</h1>
-        <p>Review a completed aggregate MeasureReport before sending the release to MaRa.</p>
+        <h1>Facility report</h1>
         <?php if (!$profilePath): ?>
-            <p class="exercise">Exercise profile. Choose a file with fictional totals.</p>
+            <p class="exercise">Exercise profile · fictional data only</p>
         <?php endif; ?>
         <p><a href="index.php">Weekly health report</a></p>
     </header>
@@ -121,19 +120,19 @@ try {
         </dl>
         <div class="layout">
             <form method="post" enctype="multipart/form-data" class="panel">
-                <h2>FHIR summary and coverage</h2>
+                <h2>Upload FHIR R4 summary</h2>
                 <input type="hidden" name="csrf_token_form"
                        value="<?= importText(CsrfUtils::collectCsrfToken('mara_health_import')) ?>">
-                <label for="report">Approved aggregate JSON
+                <label for="report">FHIR R4 file
                     <input id="report" name="report" type="file" accept=".json,application/json,application/fhir+json"
                            aria-describedby="report-hint" required>
                 </label>
-                <p class="hint" id="report-hint">One unstratified MeasureReport for the configured measure, up to 32 KiB.</p>
+                <p class="hint" id="report-hint">Aggregate MeasureReport · up to 32 KiB</p>
                 <div class="fields">
                     <?php foreach (['reporting_sites' => 'Reporting sites', 'expected_sites' => 'Expected sites'] as $key => $label): ?>
                         <label for="<?= importText($key) ?>"><?= importText($label) ?>
                             <input id="<?= importText($key) ?>" name="<?= importText($key) ?>" type="number"
-                                   min="<?= $key === 'expected_sites' ? '1' : '0' ?>" max="999999999" step="1"
+                                   min="1" max="999999999" step="1"
                                    value="<?= importText($coverage[$key]) ?>" required>
                         </label>
                     <?php endforeach; ?>
@@ -142,7 +141,7 @@ try {
                     <button type="submit" name="action" value="preview">Preview release</button>
                     <?php if ($canSend): ?><button type="submit" name="action" value="send">Send to MaRa</button><?php endif; ?>
                 </div>
-                <?php if (!$canSend): ?><p class="hint">MaRa submission becomes available when a health source is configured.</p><?php endif; ?>
+                <?php if (!$canSend): ?><p class="hint">Health source setup required for submission.</p><?php endif; ?>
             </form>
             <section class="panel" aria-labelledby="release">
                 <h2 id="release">Release summary</h2>
@@ -159,7 +158,7 @@ try {
                     <?php endif; ?>
                     <?php if (!$receipt && $canSend): ?><p class="hint">Choose the same file again to send this release.</p><?php endif; ?>
                 <?php else: ?>
-                    <p class="hint">Preview the report to check the release status and site coverage.</p>
+                    <p class="hint">Awaiting preview.</p>
                 <?php endif; ?>
                 <?php if ($receipt): ?>
                     <p class="message" role="status">

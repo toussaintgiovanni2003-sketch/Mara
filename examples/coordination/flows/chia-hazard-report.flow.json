@@ -1,0 +1,155 @@
+{
+  "version": "7.3",
+  "screens": [
+    {
+      "id": "HAZARD",
+      "title": "Report a local hazard",
+      "terminal": true,
+      "success": true,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "Form",
+            "name": "report",
+            "children": [
+              {
+                "type": "RadioButtonsGroup",
+                "name": "area",
+                "label": "Reporting area",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "example-district",
+                    "title": "Sample Trinidad area"
+                  },
+                  {
+                    "id": "example-tobago",
+                    "title": "Sample Tobago area"
+                  }
+                ]
+              },
+              {
+                "type": "RadioButtonsGroup",
+                "name": "site_type",
+                "label": "Location type",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "road",
+                    "title": "Public road"
+                  },
+                  {
+                    "id": "drain",
+                    "title": "Public drain"
+                  },
+                  {
+                    "id": "school",
+                    "title": "Near a school"
+                  },
+                  {
+                    "id": "clinic",
+                    "title": "Near a clinic"
+                  },
+                  {
+                    "id": "other",
+                    "title": "Other location"
+                  }
+                ]
+              },
+              {
+                "type": "RadioButtonsGroup",
+                "name": "issue",
+                "label": "Hazard or disruption",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "flooding",
+                    "title": "Flooding"
+                  },
+                  {
+                    "id": "road_blockage",
+                    "title": "Blocked road"
+                  },
+                  {
+                    "id": "drainage",
+                    "title": "Clogged drain"
+                  },
+                  {
+                    "id": "water_service_disruption",
+                    "title": "Water interruption"
+                  },
+                  {
+                    "id": "wildfire",
+                    "title": "Wildfire or bushfire"
+                  },
+                  {
+                    "id": "heat_impact",
+                    "title": "Heat-related disruption"
+                  },
+                  {
+                    "id": "landslide",
+                    "title": "Landslide or mudslide"
+                  },
+                  {
+                    "id": "coastal_erosion",
+                    "title": "Coastal erosion"
+                  }
+                ]
+              },
+              {
+                "type": "RadioButtonsGroup",
+                "name": "observed_when",
+                "label": "When was it observed?",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "just_now",
+                    "title": "Just now"
+                  },
+                  {
+                    "id": "earlier_today",
+                    "title": "Earlier today"
+                  },
+                  {
+                    "id": "yesterday",
+                    "title": "Yesterday"
+                  },
+                  {
+                    "id": "unsure",
+                    "title": "Unsure"
+                  }
+                ]
+              },
+              {
+                "type": "PhotoPicker",
+                "name": "photos",
+                "label": "Hazard photo",
+                "description": "Optional. Keep faces and personal details out of the photo.",
+                "photo-source": "camera_gallery",
+                "min-uploaded-photos": 0,
+                "max-uploaded-photos": 1,
+                "max-file-size-kb": 2048
+              },
+              {
+                "type": "Footer",
+                "label": "Submit report",
+                "on-click-action": {
+                  "name": "complete",
+                  "payload": {
+                    "questionnaire": "chia_hazard_v1",
+                    "area": "${form.area}",
+                    "site_type": "${form.site_type}",
+                    "issue": "${form.issue}",
+                    "observed_when": "${form.observed_when}",
+                    "photos": "${form.photos}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
