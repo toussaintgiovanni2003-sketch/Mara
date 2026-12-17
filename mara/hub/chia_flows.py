@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from .models import Key, StrictShape, Weather
+from .models import HazardReportTopic, Key, StrictShape, Weather
 from .surveillance import weather_value_plausible
 
 Context = Literal["heat", "rainfall", "air_quality"]
@@ -65,7 +65,7 @@ class HazardAnswers(StrictShape):
     questionnaire: Literal["chia_hazard_test_v2"]
     area: Key
     site_type: Literal["road", "drain", "school", "clinic", "other"]
-    issue: Literal["flooding", "road_blockage", "drainage"]
+    issue: HazardReportTopic
     observed_when: Literal["just_now", "earlier_today", "yesterday", "unsure"]
     photos: Annotated[list[dict], Field(max_length=1)] = Field(default_factory=list)
 

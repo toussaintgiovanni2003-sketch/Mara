@@ -141,3 +141,9 @@ dialog .heading { margin-bottom: 9px; align-items: center; }
 .osm-map { width: 100%; height: clamp(260px, 34vw, 410px); background: #deebf3; border: 1px solid var(--line); border-radius: 9px; }
 .map-status { margin-block: 6px; }
 .report-photo { display: block; max-width: 100%; max-height: 350px; object-fit: contain; margin-top: 8px; }
+
+.resident-entry { color: var(--ink); font-weight: 650; }
+.facility-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); align-items: end; gap: 10px; margin-top: 12px; }
+.facility-fields input, .facility-fields select { margin-top: 4px; }
+.facility-fields button { white-space: normal; }
+.referral { display: flex; flex-wrap: wrap; gap: 0 10px; border-left: 3px solid #3a876a; padding-left: 9px; }

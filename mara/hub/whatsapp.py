@@ -10,10 +10,11 @@ from pydantic import Field, model_validator
 
 from .chia_flows import HEALTH_QUESTIONNAIRES, HazardAnswers, SymptomAnswers
 
-from .models import Community, Key, StrictShape
+from .models import Community, DISASTER_TOPIC_HAZARDS, Key, StrictShape
 from .privacy import observation_topic
 
 MAX_EVENT_BYTES = 256 * 1024
+REPORT_HAZARDS = {"road_blockage": "other", "drainage": "flood", "flooding": "flood", **DISASTER_TOPIC_HAZARDS}
 
 class WhatsAppConfig(StrictShape):
     source: Key
@@ -97,7 +98,7 @@ def reports(body, phone_number_id, areas, stamp, flows_enabled=False, health_are
                     metadata, event_time = None, rounded
                 yield Community(
                     kind="community", external_id=reference, area=area,
-                    hazard="other" if topic == "road_blockage" else "flood", observed_at=event_time,
+                    hazard=REPORT_HAZARDS[topic], observed_at=event_time,
                     expires_at=expiry, topic=topic, text="Community observation submitted through WhatsApp.",
                 ), metadata, observed
 

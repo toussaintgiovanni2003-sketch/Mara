@@ -6,13 +6,29 @@ import re
 from datetime import UTC
 from typing import Literal
 
-from .models import Community, StrictShape
+from .models import Community, DISASTER_TOPIC_HAZARDS, StrictShape
 
 VERSION = "community-minimization-v1"
 OBSERVATIONS = (
     ("drainage", re.compile(r"\b(?:clogged|blocked)\s+drains?\b|\b(?:drains?|drainage)\b.{0,28}\b(?:clogged|blocked)\b", re.I)),
     ("road_blockage", re.compile(r"\bblocked\s+(?:roads?|streets?)\b|\b(?:roads?|streets?)\b.{0,28}\b(?:blocked|closed)\b", re.I)),
     ("flooding", re.compile(r"\b(?:flooding|flooded|standing water)\b", re.I)),
+    ("water_service_disruption", re.compile(
+        r"\b(?:water (?:service |supply )?(?:disruption|outage|interruption)|"
+        r"(?:no|without) (?:running|tap|piped) water|burst water main)\b|^\s*no water[.!]?\s*$", re.I,
+    )),
+    ("wildfire", re.compile(r"\b(?:wildfires?|bush\s?fires?|forest fires?)\b", re.I)),
+    ("heat_impact", re.compile(r"\b(?:heat impact|heat-related (?:closure|disruption)|closed due to (?:extreme )?heat)\b", re.I)),
+    ("landslide", re.compile(r"\b(?:landslides?|landslips?|mudslides?)\b", re.I)),
+    ("coastal_erosion", re.compile(r"\b(?:coastal|shoreline) erosion\b", re.I)),
+)
+
+NEGATED_OBSERVATION = re.compile(
+    r"\b(?:not|never|no|no longer)\s+(?:(?:a|an|any|sign of)\s+)?"
+    r"(?:clogged|blocked|closed|flooded|flooding|standing water|wildfires?|bush\s?fires?|forest fires?|"
+    r"landslides?|landslips?|mudslides?|coastal erosion|shoreline erosion|"
+    r"heat impact|heat-related (?:closure|disruption)|water (?:service |supply )?(?:outage|disruption|interruption))\b",
+    re.I,
 )
 
 
@@ -44,8 +60,7 @@ def aliases(key: str, source: str, report: Community) -> tuple[str, str]:
 
 
 def observation_topic(text):
-    if re.search(r"\b(?:not|never|no|no longer)\s+(?:clogged|blocked|closed|flooded|flooding|standing water)\b",
-                 text, re.IGNORECASE):
+    if NEGATED_OBSERVATION.search(text):
         return None
     matches = [name for name, pattern in OBSERVATIONS if pattern.search(text)]
     return matches[0] if len(matches) == 1 else None
@@ -70,6 +85,7 @@ def minimize(report: Community, identity: str) -> tuple[Community, list[str]]:
         observed = observed.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
     return report.model_copy(update={
         "external_id": identity, "text": summary, "topic": topic, "observed_at": observed,
+        "hazard": DISASTER_TOPIC_HAZARDS.get(topic, report.hazard),
     }), flags
 
 

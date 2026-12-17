@@ -7,8 +7,18 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstrai
 
 Key = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.:-]{1,96}$")]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
-Hazard = Literal["flood", "heat", "dengue", "communications", "other"]
+Hazard = Literal["flood", "heat", "dengue", "communications", "wildfire", "water_service_disruption",
+                 "landslide", "coastal_erosion", "other"]
 Kind = Literal["weather", "health", "community"]
+DisasterTopic = Literal["water_service_disruption", "wildfire", "heat_impact", "landslide", "coastal_erosion"]
+HazardReportTopic = Literal["drainage", "road_blockage", "flooding", DisasterTopic]
+DISASTER_TOPIC_HAZARDS: dict[DisasterTopic, Hazard] = {
+    "water_service_disruption": "water_service_disruption",
+    "wildfire": "wildfire",
+    "heat_impact": "heat",
+    "landslide": "landslide",
+    "coastal_erosion": "coastal_erosion",
+}
 CareSetting = Literal["hospital", "health_center"]
 ClinicalMeasure = Literal["symptom_encounters", "emergency_visits", "admissions", "immunizations"]
 SurveyContext = Literal["heat", "rainfall", "air_quality"]
@@ -105,7 +115,7 @@ class Community(EvidenceBase):
     kind: Literal["community"]
     observed_at: AwareDatetime | None
     reported_status: Status | None = None
-    topic: Literal["access", "power", "communications", "shelter", "supplies", "drainage", "road_blockage", "flooding", "other"]
+    topic: Literal["access", "power", "communications", "shelter", "supplies", HazardReportTopic, "other"]
     text: Text
 
 
@@ -159,7 +169,8 @@ class DraftReview(StrictShape):
 
 class Suggestion(StrictShape):
     action: Literal["verify_access", "verify_site_power", "verify_connectivity", "verify_shelter", "verify_supplies",
-                    "review_health_trend", "review_forecast", "verify_observation"]
+                    "verify_water_service", "verify_wildfire_report", "review_health_trend", "review_forecast",
+                    "verify_observation"]
     rationale: Text
     evidence_ids: Annotated[list[Key], Field(min_length=1, max_length=8)]
     procedure_id: Key | None = None

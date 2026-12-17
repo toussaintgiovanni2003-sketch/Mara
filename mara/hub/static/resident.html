@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <title>MaRa Community</title>
+    <link rel="stylesheet" href="/static/resident.css">
+    <script src="/static/resident.js" defer></script>
+</head>
+<body>
+<header class="site-header">
+    <div class="shell header-inner">
+        <a class="wordmark" href="/resident" aria-label="MaRa Community home">MaRa <span>Community</span></a>
+        <nav aria-label="Page sections">
+            <a href="#weather">Weather</a>
+            <a href="#health">Health</a>
+            <a href="#vulnerability">Local risks</a>
+            <a class="profile-nav" href="#profile">My profile</a>
+        </nav>
+    </div>
+</header>
+<main class="shell">
+    <section id="weather" class="hero" aria-labelledby="resident-title">
+        <div class="hero-copy">
+            <p class="location-label">Trinidad and Tobago</p>
+            <h1 id="resident-title">Community preparedness</h1>
+            <p>Check official weather updates, report local hazards and keep your health essentials ready.</p>
+            <a id="weather-link" class="button light" href="#" target="_blank" rel="noopener noreferrer" hidden>Official weather updates</a>
+        </div>
+        <div class="area-panel">
+            <label for="resident-area">Your reporting area</label>
+            <select id="resident-area" disabled>
+                <option value="">Choose an area</option>
+            </select>
+            <p>Used when you choose to start a hazard report.</p>
+            <p id="resident-status" class="status" role="status"></p>
+        </div>
+    </section>
+
+    <div class="services">
+        <section id="health" class="card">
+            <span class="section-icon" aria-hidden="true">+</span>
+            <h2>Health check-in</h2>
+            <p>Open the CHIA WhatsApp chat to ask about community health check-ins.</p>
+            <a id="health-chat" class="button outline" href="#" target="_blank" rel="noopener noreferrer" hidden>Open CHIA on WhatsApp</a>
+            <p id="health-unavailable" class="status" hidden>WhatsApp check-in is unavailable right now.</p>
+        </section>
+        <section id="vulnerability" class="card">
+            <span class="section-icon risk-icon" aria-hidden="true">!</span>
+            <h2>Report a local hazard</h2>
+            <p>Choose the condition you observed to find the relevant contact and prepare a report.</p>
+            <label for="resident-topic">What did you observe?</label>
+            <select id="resident-topic" disabled>
+                <option value="">Choose a condition</option>
+            </select>
+            <p id="topic-agency" class="status" hidden></p>
+            <a id="hazard-chat" class="button primary" href="#" target="_blank" rel="noopener noreferrer" hidden>Start report in WhatsApp</a>
+            <button id="web-report" class="button outline" type="button" hidden>Submit here</button>
+            <p id="hazard-hint" class="status" role="status"></p>
+        </section>
+    </div>
+
+    <section id="profile" class="card profile" aria-labelledby="profile-title">
+        <div class="profile-header">
+            <div>
+                <h2 id="profile-title">My health profile</h2>
+                <p>Keep medications, allergies and support needs accessible on this device.</p>
+            </div>
+            <span id="profile-state" class="state" aria-live="polite"></span>
+        </div>
+        <p id="profile-message" class="status" role="status"></p>
+        <form id="profile-access">
+            <div class="access-controls">
+                <label>
+                    <span>Profile password</span>
+                    <input type="password" id="profile-password" required maxlength="200" autocomplete="new-password">
+                </label>
+                <button class="button primary" id="access-action" type="submit">Create private profile</button>
+            </div>
+            <p id="profile-help" class="status">Choose at least 12 characters. Keep your password safe to reopen your profile.</p>
+        </form>
+
+        <div id="profile-unlocked" hidden>
+            <form id="profile-fields">
+                <div class="profile-fields">
+                    <label>
+                        <span>Name or preferred name</span>
+                        <input name="name" maxlength="120" autocomplete="off">
+                    </label>
+                    <label>
+                        <span>Emergency contact</span>
+                        <input name="emergencyContact" maxlength="180" autocomplete="off">
+                    </label>
+                    <label>
+                        <span>Medications</span>
+                        <textarea name="medications" rows="2" maxlength="600"></textarea>
+                    </label>
+                    <label>
+                        <span>Allergies or health conditions</span>
+                        <textarea name="healthConditions" rows="2" maxlength="600"></textarea>
+                    </label>
+                    <label>
+                        <span>Accessibility or support needs</span>
+                        <textarea name="supportNeeds" rows="2" maxlength="600"></textarea>
+                    </label>
+                </div>
+                <div class="profile-actions">
+                    <button class="button primary" type="submit">Save profile</button>
+                    <button class="button outline" id="lock-profile" type="button">Lock</button>
+                    <button class="button text-button" id="profile-settings-toggle" type="button" aria-expanded="false" aria-controls="profile-settings">Settings</button>
+                </div>
+            </form>
+
+            <section id="profile-settings" class="profile-settings" hidden>
+                <h3>Profile settings</h3>
+                <form id="profile-change-password" class="access-controls">
+                    <label>
+                        <span>New password</span>
+                        <input type="password" id="new-profile-password" minlength="12" maxlength="200" required autocomplete="new-password">
+                    </label>
+                    <button class="button outline" type="submit">Change password</button>
+                </form>
+            </section>
+        </div>
+        <details id="profile-delete" class="delete-profile" hidden>
+            <summary>Delete profile from this device</summary>
+            <p>This removes the saved profile from this browser.</p>
+            <button class="button danger" id="confirm-delete" type="button">Confirm deletion</button>
+        </details>
+    </section>
+</main>
+<footer class="site-footer">
+    <div class="shell footer-inner">
+        <p>MaRa Climate Resilience Hub</p>
+        <a href="/">Facility and agency reviewer sign-in</a>
+    </div>
+</footer>
+</body>
+</html>

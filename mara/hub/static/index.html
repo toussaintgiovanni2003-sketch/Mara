@@ -12,11 +12,11 @@
 <body>
   <header class="masthead"><div class="shell masthead-content">
     <a class="brand" href="#overview"><span class="brand-mark">MaRa</span> Climate resilience</a>
-    <span>Trinidad &amp; Tobago</span>
+    <a class="resident-entry" href="/resident">Resident portal</a>
   </div></header>
   <main class="shell">
     <div class="page-title">
-      <div><h1>Climate resilience</h1><p class="intro">Review forecasts, ground reports and public-health signals in one place.</p></div>
+      <div><h1>Climate resilience</h1><p class="intro">Review weather, health and disaster vulnerability reports.</p></div>
       <div id="account-tools" class="row" hidden><span id="account-name" class="meta"></span>
         <button id="refresh" class="secondary" type="button">Refresh</button>
         <button id="sign-out" class="secondary" type="button">Sign out</button></div>
@@ -29,9 +29,9 @@
     <div id="workspace" hidden>
       <nav aria-label="Workspace sections" class="nav">
         <a id="overview-nav" href="#overview" aria-current="page">Overview</a>
-        <a href="#evidence-view" data-stream="weather">Climate</a>
+        <a href="#evidence-view" data-stream="weather">Weather</a>
         <a href="#health-view" data-stream="health">Health</a>
-        <a href="#community-view" data-stream="community">Community</a>
+        <a href="#community-view" data-stream="community">Vulnerability</a>
         <a id="quality-nav" href="#surveillance-view">Data quality</a>
         <a id="plans-nav" href="#brief-view">Climate plans &amp; warnings</a>
       </nav>
@@ -41,7 +41,7 @@
         <div class="overview-grid">
         <section class="panel map-panel">
           <div class="heading"><div><h2>Coverage map</h2><p class="meta">Area-level reporting coverage. Markers represent configured areas.</p></div>
-          <div><label for="map-stream">Map layer</label><select id="map-stream"><option value="weather">Climate</option><option value="health">Health reports</option><option value="community">Community</option></select></div></div>
+          <div><label for="map-stream">Map layer</label><select id="map-stream"><option value="weather">Climate</option><option value="health">Health reports</option><option value="community">Vulnerability</option></select></div></div>
           <div class="map-layout">
             <div>
               <div id="area-map" class="osm-map" role="region" aria-label="Coverage map of Trinidad and Tobago"></div>
@@ -53,7 +53,7 @@
         <section class="panel coordinator">
           <h3>AI coordinator</h3>
           <div class="streams">
-            <a href="#evidence-view">Climate</a><a href="#community-view">Community</a><a href="#health-view">Health</a>
+            <a href="#evidence-view">Climate</a><a href="#community-view">Vulnerability</a><a href="#health-view">Health</a>
           </div>
           <div class="brain" aria-hidden="true">
             <svg viewBox="0 0 40 36" width="40" height="36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -92,10 +92,13 @@
         </section>
       </section>
       <section id="community-view" data-view hidden>
-        <div class="heading"><h2>Community reports</h2><p class="meta" id="community-count" role="status"></p></div>
+        <div class="heading"><h2>Disaster vulnerability</h2><p class="meta" id="community-count" role="status"></p></div>
+        <p class="meta">Review disruptions to water, drainage and access, along with local wildfire and climate impacts.</p>
+        <div id="vulnerability-counts" class="metrics"></div>
         <p class="meta" id="whatsapp-hint" hidden>For WhatsApp, send the approved area code and what happened. Example: <code>example-district | clogged drain</code></p>
         <form id="community-filter" class="panel form-row" role="search" aria-label="Filter community reports">
           <div><label for="community-state">Review state</label><select id="community-state"><option value="">Any state</option><option value="pending">Pending review</option><option value="verified">Verified</option><option value="rejected">Rejected</option><option value="withdrawn">Withdrawn</option></select></div>
+          <div><label for="community-topic">Issue</label><select id="community-topic"><option value="">Any issue</option></select></div>
           <div class="grow"><label for="community-search">Search by area, source, or report type</label><input id="community-search" type="search"></div>
           <button class="secondary" type="reset">Clear filters</button>
         </form>
@@ -114,6 +117,26 @@
       <section id="health-view" data-view hidden>
         <div class="heading"><div><h2>Health surveillance</h2><p class="meta">Review hospital and health centre releases alongside community symptom reports.</p></div></div>
         <section class="panel health-sources"><h3>Health intake</h3><div id="health-watch"></div><p class="meta">Facility reports can arrive from OpenEMR or an approved aggregate feed. Health reviewers verify the release before it appears in the weekly comparison.</p></section>
+        <details class="panel health-sources" id="facility-intake">
+          <summary>Upload a facility report</summary>
+          <p class="meta">Choose the approved reporting profile and upload a completed aggregate FHIR MeasureReport.</p>
+          <p id="facility-notice" role="status"></p>
+          <form id="facility-upload" class="facility-fields">
+            <label for="facility-profile">Reporting profile
+              <select id="facility-profile" name="profile" required></select>
+            </label>
+            <label for="facility-report">Aggregate JSON file
+              <input id="facility-report" name="report" type="file" accept=".json,application/json,application/fhir+json" required>
+            </label>
+            <label for="facility-reporting">Reporting sites
+              <input id="facility-reporting" name="reporting_sites" type="number" min="1" max="999999999" required>
+            </label>
+            <label for="facility-expected">Expected sites
+              <input id="facility-expected" name="expected_sites" type="number" min="1" max="999999999" required>
+            </label>
+            <button type="submit">Save for Health review</button>
+          </form>
+        </details>
         <div class="form-row panel health-sources"><div><label for="health-area">Area</label><select id="health-area"><option value="">All areas</option></select></div>
         <div><label for="health-state">Review state</label><select id="health-state"><option value="">Any state</option><option value="pending">Pending review</option><option value="verified">Verified</option><option value="rejected">Rejected</option><option value="withdrawn">Withdrawn</option></select></div></div>
         <div id="health-metrics" class="metrics"></div>
@@ -142,7 +165,10 @@
           <h2>New preparedness brief</h2><p id="model-status" class="meta"></p>
           <div class="form-row">
             <div><label for="area">Area code</label><input id="area" name="area" required maxlength="96" placeholder="e.g. example-district" list="known-areas"></div>
-            <div><label for="hazard">Hazard</label><select id="hazard" name="hazard"><option>flood</option><option>heat</option><option>dengue</option><option>communications</option><option>other</option></select></div>
+            <div><label for="hazard">Hazard</label><select id="hazard" name="hazard"><option>flood</option><option>heat</option><option>dengue</option><option>communications</option>
+              <option value="water_service_disruption">Water interruption</option><option>wildfire</option>
+              <option>landslide</option><option value="coastal_erosion">Coastal erosion</option>
+              <option>other</option></select></div>
             <button type="submit">Create draft</button>
           </div>
           <details id="option-editor">

@@ -4,10 +4,12 @@ let busy = false;
 let records = {evidence: [], community: []};
 let accountStream = null;
 let selectedIncident = null;
+let vulnerabilityTopics = new Map();
+let localAgencies = {};
 let latestHealth = [];
 let mapAreas = [];
 const coverageMaps = new Map();
-const streamLabels = {weather: "Weather", health: "Aggregate health", community: "Community"};
+const streamLabels = {weather: "Weather", health: "Health", community: "Vulnerability"};
 const stateLabels = {
   pending: "Pending review", verified: "Verified", rejected: "Rejected", withdrawn: "Withdrawn",
   no_record: "No record", stale_or_expired: "Stale or expired", approved_for_planning: "Approved for planning",
@@ -142,9 +144,22 @@ function evidenceCard(item, interactive = true) {
     node("p", "Record " + item.id + " · Provider reference " + item.external_id, "meta"),
     node("p", "Observed " + formatTime(payload.observed_at) + " · Expires " + formatTime(payload.expires_at), "meta"),
   );
-  if (item.privacy) {
+  if (item.kind === "community" && item.privacy) {
     details.append(node("p", "Community privacy · " + labelFor(item.privacy.mode) +
       (item.privacy.flags.length ? " · " + item.privacy.flags.map(labelFor).join(", ") : ""), "meta"));
+  }
+  if (item.privacy?.uploaded_by) {
+    details.append(node("p", "Uploaded by " + item.privacy.uploaded_by, "meta"));
+  }
+  const topic = item.kind === "community" ? vulnerabilityTopics.get(payload.topic) : undefined;
+  const referral = topic?.team === "municipal-dmu" ? localAgencies[item.area] ?? topic : topic;
+  if (referral) {
+    const paragraph = node("p", "", "referral");
+    const link = node("a", referral.agency);
+    link.href = referral.agency_url;
+    link.rel = "noreferrer";
+    paragraph.append(node("strong", "Suggested referral"), link);
+    article.append(paragraph);
   }
   const flow = item.privacy?.flow;
   if (flow) {
@@ -194,7 +209,7 @@ function evidenceCard(item, interactive = true) {
       label.append(owner);
       owner.required = true;
       owner.maxLength = 96;
-      owner.placeholder = "e.g. municipal-dmu";
+      owner.placeholder = referral?.team ?? "e.g. municipal-dmu";
       const button = node("button", "Assign follow-up");
       form.append(label, button);
       form.addEventListener("submit", event => {
@@ -211,7 +226,8 @@ function renderEvidence(section) {
   const state = byId(section + "-state").value;
   const query = byId(section + "-search").value.trim().toLowerCase();
   const recent = records[section];
-  const rows = recent.filter(item => (!state || item.decision === state) &&
+  const topic = section === "community" ? byId("community-topic").value : "";
+  const rows = recent.filter(item => (!state || item.decision === state) && (!topic || item.payload.topic === topic) &&
     (!query || [item.area, item.source, item.id, labelFor(item.payload.topic || "")].some(
       value => value.toLowerCase().includes(query))));
   byId(section + "-count").textContent = "Showing " + rows.length + " of " + recent.length + " recent records";
@@ -224,7 +240,7 @@ function renderEvidence(section) {
       select.type = "button";
       select.setAttribute("aria-pressed", item.id === selectedIncident);
       const name = node("span", "");
-      name.append(node("strong", labelFor(item.payload.topic)), node("small", item.area + " · " +
+      name.append(node("strong", vulnerabilityTopics.get(item.payload.topic)?.label || labelFor(item.payload.topic)), node("small", item.area + " · " +
         formatTime(item.inserted_at)));
       select.append(name, badge(item.decision === "pending" ? "reported" : item.decision));
       select.addEventListener("click", () => {
@@ -599,6 +615,49 @@ async function renderChiaPanels() {
   }
 }
 
+async function refreshFacilityProfiles() {
+  const profiles = await request("/api/health/facility-profiles");
+  const picker = byId("facility-profile");
+  const current = picker.value;
+  picker.replaceChildren(...profiles.map(profile => new Option(
+    profile.source + " · " + profile.area + " · " + profile.indicator, profile.id
+  )));
+  if (profiles.some(profile => profile.id === current)) picker.value = current;
+  byId("facility-upload").hidden = profiles.length === 0;
+  if (!profiles.length) {
+    byId("facility-notice").textContent = "An administrator can configure approved facility reporting profiles.";
+  }
+}
+
+byId("facility-upload").addEventListener("submit", event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const values = new FormData(form);
+  const status = byId("facility-notice");
+  status.textContent = "";
+  void run(async () => {
+    const file = values.get("report");
+    if (!(file instanceof File) || file.size === 0 || file.size > 60_000) {
+      throw new Error("Choose a FHIR JSON file under 60 KB.");
+    }
+    let report;
+    try {
+      report = JSON.parse(await file.text());
+    } catch {
+      throw new Error("This file could not be read as JSON.");
+    }
+    const receipt = await request("/api/health/facility-upload", {
+      profile: values.get("profile"),
+      reporting_sites: Number(values.get("reporting_sites")),
+      expected_sites: Number(values.get("expected_sites")),
+      report,
+    });
+    const action = receipt.replay ? "Existing record" : "Saved for Health review";
+    status.textContent = action + " · " + labelFor(receipt.state) + " · " + receipt.id;
+    form.reset();
+  }, event.submitter);
+});
+
 async function refresh() {
   const [data, areas] = await Promise.all([request("/api/dashboard"), request("/api/map")]);
   mapAreas = areas;
@@ -630,6 +689,25 @@ async function refresh() {
   byId("rainfall-archive").hidden = !data.historical_rainfall.length;
   byId("rainfall-history").replaceChildren(...data.historical_rainfall.map(item => evidenceCard(item)));
   latestHealth = data.health_evidence;
+  vulnerabilityTopics = new Map(data.vulnerability_topics.map(item => [item.id, item]));
+  localAgencies = data.local_agencies;
+  const topicSelect = byId("community-topic");
+  const currentTopic = topicSelect.value;
+  topicSelect.replaceChildren(new Option("Any issue", ""),
+    ...[...vulnerabilityTopics.values()].map(item => new Option(item.label, item.id)));
+  topicSelect.value = vulnerabilityTopics.has(currentTopic) ? currentTopic : "";
+  const groups = [
+    ["Water interruptions", ["water_service_disruption"]],
+    ["Drainage and flooding", ["drainage", "flooding"]],
+    ["Wildfire and climate impacts", ["wildfire", "heat_impact", "landslide", "coastal_erosion"]],
+  ];
+  byId("vulnerability-counts").replaceChildren(...groups.map(([label, topics]) => {
+    const card = node("article", "", "metric");
+    const count = records.community.filter(item => topics.includes(item.payload.topic)).length;
+    card.append(node("h3", label), node("strong", String(count)), node("span", "Recent reports", "meta"));
+    return card;
+  }));
+  if (!accountStream || accountStream === "health") await refreshFacilityProfiles();
   renderEvidence("evidence");
   renderEvidence("community");
   const healthArea = byId("health-area");
