@@ -98,6 +98,7 @@ async function loadPublicConfig() {
         for (const topic of config.topics) topicSelect.add(new Option(topic.label, topic.id));
         areaSelect.disabled = config.areas.length === 0;
         topicSelect.disabled = config.topics.length === 0;
+        byId("location-help").hidden = !config.photo_location_enabled;
         updateLink(byId("weather-link"), httpsUrl(config.official_weather_url));
         const chat = config.whatsapp_number && config.whatsapp_health_enabled
             ? "https://wa.me/" + config.whatsapp_number + (config.whatsapp_health_menu ? "?text=MENU" : "") : null;
@@ -112,6 +113,79 @@ async function loadPublicConfig() {
         byId("hazard-hint").textContent = "Reporting could not load. Try reloading the page.";
     }
 }
+
+async function suggestArea(body, contentType) {
+    const status = byId("location-status");
+    status.textContent = "Checking location…";
+    try {
+        const response = await fetch("/api/resident/location", {
+            method: "POST", headers: {"Content-Type": contentType}, body,
+        });
+        if (!response.ok) throw new Error("Location lookup failed");
+        const result = await response.json();
+        const candidate = config.areas.find(area => area.id === result.area);
+        const issue = config.topics.find(topic => topic.id === result.suggested_issue);
+        if (issue && !topicSelect.value) {
+            topicSelect.value = issue.id;
+            topicSelect.dispatchEvent(new Event("change"));
+        }
+        if (!candidate) {
+            status.textContent = (issue ? "Suggested issue: " + issue.label + ". " : "") +
+                "No area found. Choose an area or mark it on the map.";
+            return;
+        }
+        areaSelect.value = candidate.id;
+        areaSelect.dispatchEvent(new Event("change"));
+        status.textContent = "Suggested area: " + candidate.label + ". " +
+            (issue ? "Suggested issue: " + issue.label + ". " : "") + "Check before reporting.";
+    } catch {
+        status.textContent = "Location lookup unavailable. Choose an area from the list.";
+    }
+}
+
+byId("find-photo-location").addEventListener("click", async event => {
+    const file = byId("location-photo").files[0];
+    if (!file || file.size > 8 * 1024 * 1024) {
+        byId("location-status").textContent = "Choose a photo up to 8 MB.";
+        return;
+    }
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+        await suggestArea(file, "application/octet-stream");
+    } finally {
+        button.disabled = false;
+        byId("location-photo").value = "";
+    }
+});
+
+byId("pick-location").addEventListener("click", event => {
+    if (!window.L) {
+        byId("location-status").textContent = "Map unavailable. Choose an area from the list.";
+        return;
+    }
+    byId("location-map").hidden = false;
+    event.currentTarget.hidden = true;
+    const map = L.map("location-map", {scrollWheelZoom: false}).fitBounds([[10.02, -61.95], [11.38, -60.49]]);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19, referrerPolicy: "strict-origin-when-cross-origin",
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+    }).addTo(map);
+    let marker;
+    let pending = false;
+    byId("location-status").textContent = "Tap the observation location on the map.";
+    map.on("click", async ({latlng}) => {
+        if (pending) return;
+        pending = true;
+        marker?.remove();
+        marker = L.circleMarker(latlng, {radius: 7}).addTo(map);
+        try {
+            await suggestArea(JSON.stringify({latitude: latlng.lat, longitude: latlng.lng}), "application/json");
+        } finally {
+            pending = false;
+        }
+    });
+});
 
 for (const select of [areaSelect, topicSelect]) {
     select.addEventListener("change", () => {

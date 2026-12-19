@@ -34,6 +34,46 @@
   },
   "model": "qwen3:4b",
   "privacy_model_enabled": false,
+  "public_climate": {
+    "kind": "demo",
+    "areas": {
+      "west-exercise": {
+        "label": "Western Trinidad exercise area",
+        "latitude": 10.58,
+        "longitude": -61.48,
+        "vulnerability": {"level": "high", "source": "Synthetic exercise assessment", "as_of": "2026-01-15"}
+      },
+      "example-district": {
+        "label": "Central Trinidad exercise area",
+        "latitude": 10.42,
+        "longitude": -61.32,
+        "vulnerability": {"level": "moderate", "source": "Synthetic exercise assessment", "as_of": "2026-01-15"}
+      },
+      "example-tobago": {
+        "label": "Tobago exercise area",
+        "latitude": 11.22,
+        "longitude": -60.70
+      }
+    }
+  },
+  "terrain_context": {
+    "kind": "demo",
+    "areas": {
+      "example-district": {
+        "terrain": {
+          "elevation_m": 12.4,
+          "slope_degrees": 1.6,
+          "resolution_m": 30,
+          "basis": "sample_point",
+          "source": "Synthetic terrain exercise",
+          "as_of": "2026-01-15"
+        },
+        "flood_susceptibility": [
+          {"hazard": "urban_flood", "level": "moderate", "source": "Synthetic flood exercise", "as_of": "2026-01-15"}
+        ]
+      }
+    }
+  },
   "facility_upload_profiles": {
     "openemr-example": {
       "source": "health-example",

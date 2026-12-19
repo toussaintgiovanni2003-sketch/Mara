@@ -28,7 +28,16 @@ export MARA_MESH_TOKEN="$(openssl rand -hex 32)"
 python -m uvicorn mara.hub.api:app --host 127.0.0.1 --port 3000
 ```
 
-Open the dashboard at the hub origin from the same computer. See [privacy, watch tasks and deployment budget](WATCH_AGENTS.md). Supply the reviewer token in the dashboard. The client keeps it in memory. Use separate source tokens in adapters. The example configuration has one admin and three stream accounts. Add named reviewers under `reviewers` with a distinct token per account. Each reviewer sees and verifies records and prepares plans in their stream. The admin can review all streams, including legacy plans. Climate and admin accounts can prepare warning drafts. Source credentials are separate. For a real deployment, add organization identity integration, area assignments, TLS, rate limits, monitoring, retention and access review. Keep this version on a private host and use only fictional or authorized non-sensitive inputs.
+Open the hub origin to see the public climate vulnerability map and reviewer sign-in. The example usernames are `exercise-coordinator`, `climate-reviewer`, `health-reviewer` and `community-reviewer`. Use each reviewer's assigned server secret as the password. The browser keeps the eight-hour session in memory. Signing out clears that browser's session. Rotating an account secret invalidates its existing sessions. The previous reviewer bearer tokens still work for API clients. Use separate source tokens in adapters. For deployment, configure TLS and login rate limits, and plan organization identity integration, area assignments and access review. See [privacy, watch tasks and deployment budget](WATCH_AGENTS.md).
+
+| Role | Workspace and responsibilities |
+| --- | --- |
+| Climate reviewer | Reviews weather data and quality, checks terrain context, and prepares warning drafts for authorization. |
+| Health reviewer | Reviews symptom summaries and aggregate facility reports. Can upload and verify approved facility releases in the prototype. |
+| Vulnerability reviewer | Reviews local hazard reports and supported photos, checks terrain context, and assigns follow-up. |
+| Admin coordinator | Reviews across streams, sees the combined overview and can prepare warning drafts. |
+
+Residents use the public map and reporting portal. Registered data connectors use source credentials and have no reviewer access. A separate facility submitter role is appropriate when a partner requires upload and review duties to be held by different people.
 
 See `/docs` for the normalized evidence schema. One token is bound to one configured source and evidence kind. Sources never set their own verification status. Use a stable upstream ID. Replays with identical content return the same stored ID. A different payload with the same source and ID returns HTTP 409, so the adapter should provide a separately identified correction and a reviewer should account for both records.
 
@@ -72,6 +81,8 @@ Set `resident.meshtastic_source` to a separate registered `community` source to 
 
 The portal and reviewer queue suggest WASA for water interruptions, the Fire Service for wildfire, and local Disaster Management Units for other community impacts. Configure a `resident.local_agencies` entry for any area that has a different lead, with `team`, `agency` and an official HTTPS `agency_url`. For a Tobago area, use the Tobago Emergency Management Agency where appropriate. A reviewer handles any referral through the agency's authorized channel.
 
+To enable photo or pin suggestions, set `resident.photo_location_enabled` to true, with shared area IDs in `resident.areas` and the explicitly public `public_climate.areas`. Install `requirements-vision.txt` for photo decoding. Embedded GPS or a map pin can suggest a nearby approved area. The resident checks the choice before filing. Missing GPS or ambiguous coordinates leave manual area selection available. MaRa discards photos and exact location values submitted to the lookup route. An optional `resident.photo_model` runs the existing local Ollama image classifier to suggest visible flooding, debris or drainage issues. For WhatsApp Flow photos viewed by an authorized reviewer, enable `whatsapp.photo_location_enabled` only after providing appropriate notice and obtaining permission. Photos received through WhatsApp often lack GPS metadata.
+
 ## Enable facility uploads in the Health dashboard
 
 Add an entry under `facility_upload_profiles` for each approved reporting measure. Each entry requires a `source` pointing to a registered Health source, and a `profile` using the [aggregate profile fields](examples/coordination/health-profile.json) plus `care_setting` and `measure_type`. The approved Health source must allow the profile's `area`.
@@ -112,6 +123,8 @@ The example configuration uses Qwen3-4B through an optional local runtime and fa
 Review decisions and correction notes are recorded for evaluation. There is no automatic retraining or fine-tuning. Start with versioned policy retrieval, prompts and independently written synthetic evaluations. A later fine-tuning project needs an approved dataset, redaction, explicit permissions and comparisons against the rules baseline. Do not reuse provider or health data to train a model by default.
 
 For local model installation and an opt-in runtime test, see [LOCAL_QWEN.md](LOCAL_QWEN.md).
+
+To use the OpenAI API for planning drafts, set `model_provider` to `openai`, set `model` to an available model supporting Structured Outputs, and provide `MARA_OPENAI_API_KEY` via the hub host's secret store. Keep `privacy_model_enabled` off for this provider. Cloud planning sends temporary evidence aliases, controlled observations, weather values, released aggregate health context and evaluated resource constraints. Photos, exact coordinates, free text, reviewer identifiers and internal procedures stay outside that request. Select authorized inputs and account settings before activating the provider. An unavailable model or rejected response falls back to rules. OpenAI may bill API usage separately. [OpenAI Structured Outputs](https://platform.openai.com/docs/guides/structured-outputs)
 
 See [SYNDROMIC_SURVEILLANCE.md](SYNDROMIC_SURVEILLANCE.md) for the data-quality checks, exercise-only threshold logic and health export contracts.
 

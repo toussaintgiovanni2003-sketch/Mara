@@ -4,24 +4,29 @@ import os
 from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
+from secrets import token_urlsafe
 from time import monotonic
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.error import URLError
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import Field, TypeAdapter
+from pydantic import Field, SecretStr, TypeAdapter
 from starlette.concurrency import run_in_threadpool
 
 from .chia_flows import HAZARD_QUESTIONNAIRE, ActivationRule, SymptomAnswers
 from .database import Conflict, HubStore, now, packed
 from .facility_intake import FacilityUpload, FacilityUploadProfile, normalize_facility_upload
 from .models import BriefRequest, Community, DraftReview, Evidence, FollowUp, Key, Kind, Procedure, Review, StrictShape
-from .planner import assess_options, ollama_status, plan, retrieve
+from .photo_location import MapPin, locate_photo
+from .planner import assess_options, ollama_status, openai_status, plan, retrieve
 from .privacy import VERSION, aliases, local_privacy_flags, minimize
+from .public_climate import PublicClimateMap
 from .surveillance import SyndromeRule, calibration_pairs, quality_report, screen
+from .terrain_context import TerrainContext
+from .vision import suggest as suggest_photo
 
 from .vulnerability import MET_SERVICE, TOPICS, ResidentConfig, ResidentReport, resident_topics
 from .whatsapp import MAX_EVENT_BYTES, WhatsAppConfig, fetch_photo, handoff_replies, reports
@@ -29,6 +34,7 @@ from .whatsapp_handoff import send_reply
 
 STATIC = Path(__file__).parent / "static"
 LOGGER = logging.getLogger(__name__)
+REVIEWER_SESSION_SECONDS = 8 * 60 * 60
 
 
 class Source(StrictShape):
@@ -41,6 +47,11 @@ class Source(StrictShape):
 class ReviewerAccount(StrictShape):
     stream: Kind
     token_env: Key
+
+
+class ReviewerLogin(StrictShape):
+    username: Key
+    password: Annotated[SecretStr, Field(min_length=1, max_length=1024)]
 
 
 class MapArea(StrictShape):
@@ -59,18 +70,22 @@ class Config(StrictShape):
     privacy_key_env: Key = "MARA_DEIDENT_KEY"
     privacy_model_enabled: bool = False
     map_areas: dict[Key, MapArea] = Field(default_factory=dict)
+    public_climate: PublicClimateMap = Field(default_factory=PublicClimateMap)
+    terrain_context: TerrainContext = Field(default_factory=TerrainContext)
     syndrome_rules: list[SyndromeRule] = Field(default_factory=list)
     whatsapp: WhatsAppConfig | None = None
     resident: ResidentConfig = Field(default_factory=ResidentConfig)
     facility_upload_profiles: dict[Key, FacilityUploadProfile] = Field(default_factory=dict, max_length=100)
     chia_activation_rules: list[ActivationRule] = Field(default_factory=list, max_length=100)
     model: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_.:/-]{1,96}$")] | None = None
+    model_provider: Literal["ollama", "openai"] = "ollama"
 
 
 def create_app(config: Config | None = None, database: Path | None = None) -> FastAPI:
     store = HubStore(database or Path(os.environ.get("MARA_HUB_DB", "data/coordination.sqlite3")))
     runtime = {}
     resident_submissions = deque()
+    location_submissions = deque()
 
     @asynccontextmanager
     async def lifespan(app):
@@ -101,7 +116,7 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
             linked = selected.sources.get(upload.source)
             if linked is None or linked.kind != "health" or upload.profile.area not in linked.allowed_areas:
                 raise ValueError("Facility upload requires a registered health source and approved area")
-        if selected.privacy_model_enabled and not selected.model:
+        if selected.privacy_model_enabled and (not selected.model or selected.model_provider != "ollama"):
             raise ValueError("Privacy model opt-in requires a local model")
         if selected.whatsapp:
             whatsapp = selected.whatsapp
@@ -164,15 +179,54 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
                 not hmac.compare_digest(auth[7:].encode(), expected.encode())):
             raise HTTPException(401, "Invalid credentials", headers={"WWW-Authenticate": "Bearer"})
 
+    def session_signature(payload, password):
+        return hmac.digest(password.encode(), ("mara-reviewer-session-v1~" + payload).encode(), "sha256").hex()
+
+    def session_account(token):
+        fields = token.split("~", 4)
+        if len(fields) != 5 or fields[0] != "mara-session":
+            return None
+        _, username, expiry, nonce, signature = fields
+        if (not expiry.isascii() or not expiry.isdecimal() or len(expiry) > 12
+                or int(expiry) <= int(now().timestamp()) or len(nonce) != 24 or len(signature) != 64):
+            return None
+        signed = "~".join(fields[1:4])
+        for name, stream, password in runtime["accounts"]:
+            if name == username and hmac.compare_digest(
+                signature.encode(), session_signature(signed, password).encode(),
+            ):
+                return name, stream
+        return None
+
     def reviewer(authorization: Annotated[str | None, Header()] = None):
-        received = authorization[7:].encode() if authorization and authorization.startswith("Bearer ") else b""
+        token = authorization[7:] if authorization and authorization.startswith("Bearer ") else ""
+        received = token.encode()
         matches = [(name, stream) for name, stream, secret in runtime["accounts"]
                    if hmac.compare_digest(received, secret.encode())]
-        if not matches:
-            raise HTTPException(401, "Invalid credentials", headers={"WWW-Authenticate": "Bearer"})
-        return matches[0]
+        if matches:
+            return matches[0]
+        if account := session_account(token):
+            return account
+        raise HTTPException(401, "Invalid credentials", headers={"WWW-Authenticate": "Bearer"})
 
     Account = Annotated[tuple[str, str | None], Depends(reviewer)]
+
+    @app.post("/api/auth/login")
+    async def reviewer_login(request: Request):
+        body = await bounded_body(request, 4096)
+        try:
+            login = ReviewerLogin.model_validate_json(body)
+        except ValueError as error:
+            raise HTTPException(422, "Enter a username and password") from error
+        password = login.password.get_secret_value()
+        received = password.encode() if password.isascii() else b""
+        for name, _, secret in runtime["accounts"]:
+            if hmac.compare_digest(received, secret.encode()) and name == login.username:
+                expiry = int(now().timestamp()) + REVIEWER_SESSION_SECONDS
+                payload = f"{name}~{expiry}~{token_urlsafe(18)}"
+                token = f"mara-session~{payload}~{session_signature(payload, secret)}"
+                return {"token": token, "expires_in": REVIEWER_SESSION_SECONDS}
+        raise HTTPException(401, "Invalid credentials", headers={"WWW-Authenticate": "Bearer"})
 
     @app.get("/", include_in_schema=False)
     def home():
@@ -181,6 +235,10 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
     @app.get("/resident", include_in_schema=False)
     def resident_page():
         return FileResponse(STATIC / "resident.html")
+
+    @app.get("/api/public/climate-vulnerability")
+    def public_climate_vulnerability():
+        return runtime["config"].public_climate.payload()
 
     @app.get("/api/resident/config")
     def resident_config():
@@ -201,7 +259,45 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
             "local_agencies": config.local_agencies,
             "meshtastic_areas": [area for area in config.areas if mesh_source and area in mesh_source.allowed_areas],
             "web_reporting": bool(config.report_source),
+            "photo_location_enabled": bool(config.photo_location_enabled and photo_centers()),
         }
+
+    def photo_centers():
+        config = runtime["config"]
+        return {area_id: MapPin(latitude=round(area.latitude, 2), longitude=round(area.longitude, 2))
+                for area_id, area in config.public_climate.areas.items() if area_id in config.resident.areas}
+
+    def inspect_resident_photo(body, centers, model):
+        candidate = locate_photo(body, centers).model_dump()
+        if model:
+            try:
+                candidate["suggested_issue"] = suggest_photo(body, model).topic
+            except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+                candidate["suggested_issue"] = "uncertain"
+        return candidate
+
+    @app.post("/api/resident/location")
+    async def resident_location(request: Request):
+        centers = photo_centers()
+        settings = runtime["config"].resident
+        if not settings.photo_location_enabled or not centers:
+            raise HTTPException(404, "Location suggestions are disabled")
+        stamp = monotonic()
+        while location_submissions and stamp - location_submissions[0] >= 60:
+            location_submissions.popleft()
+        if len(location_submissions) >= 30:
+            raise HTTPException(429, "Location suggestions are busy. Try again shortly", headers={"Retry-After": "60"})
+        location_submissions.append(stamp)
+        try:
+            if request.headers.get("content-type", "").split(";", 1)[0] == "application/json":
+                pin = MapPin.model_validate_json(await bounded_body(request, 1024))
+                return locate_photo(None, centers, pin=pin)
+            body = await bounded_body(request, 8 * 1024 * 1024)
+            return await run_in_threadpool(inspect_resident_photo, bytes(body), centers, settings.photo_model)
+        except ImportError as error:
+            raise HTTPException(503, "Photo location support is unavailable") from error
+        except ValueError as error:
+            raise HTTPException(422, "Choose a valid map point or still image") from error
 
     async def bounded_body(request, maximum):
         body = bytearray()
@@ -420,7 +516,16 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
             body, mime = fetch_photo(media_id, config.phone_number_id, token)
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             raise HTTPException(502, "WhatsApp photo unavailable") from None
-        return Response(body, media_type=mime)
+        headers = {}
+        if config.photo_location_enabled:
+            centers = photo_centers()
+            try:
+                suggestion = locate_photo(body, centers) if centers else None
+            except (ValueError, ImportError):
+                suggestion = None
+            if suggestion and suggestion.area:
+                headers["X-MaRa-Photo-Area"] = suggestion.area
+        return Response(body, media_type=mime, headers=headers)
 
     @app.get("/api/chia/symptom-summary")
     def chia_symptom_summary(account: Account):
@@ -513,7 +618,16 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
 
     @app.get("/api/model")
     def model_status(account: Account):
-        return ollama_status(runtime["config"].model)
+        config = runtime["config"]
+        if config.model_provider == "openai":
+            return openai_status(config.model, os.environ.get("MARA_OPENAI_API_KEY"))
+        return ollama_status(config.model)
+
+    @app.get("/api/terrain/{area}")
+    def terrain_snapshot(area: Key, account: Account):
+        if account[1] not in (None, "weather", "community"):
+            raise HTTPException(403, "Climate or vulnerability reviewer role required")
+        return runtime["config"].terrain_context.area_payload(area)
 
     @app.get("/api/watch")
     def watch(account: Account):
@@ -541,11 +655,16 @@ def create_app(config: Config | None = None, database: Path | None = None) -> Fa
             options = assess_options(payload.options, evidence)
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
-        suggestions, method, references = plan(config.model, evidence, procedures, options)
+        suggestions, method, references = plan(
+            config.model, evidence, procedures, options, provider=config.model_provider,
+            api_key=os.environ.get("MARA_OPENAI_API_KEY") if config.model_provider == "openai" else None,
+        )
         return store.add_brief({
             "area": payload.area, "hazard": payload.hazard, "created_from": stamp.isoformat(),
             "method": method, "evidence": evidence, "procedures": references, "suggestions": suggestions,
             "options": options, "weather_quality": quality,
+            **({"terrain_context": config.terrain_context.area_payload(payload.area)}
+               if account[1] in (None, "weather", "community") else {}),
         }, account[1])
 
     @app.get("/api/briefs/{identity}/warning-draft")

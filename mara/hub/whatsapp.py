@@ -26,6 +26,7 @@ class WhatsAppConfig(StrictShape):
     flows_pilot_enabled: bool = False
     hazard_flows_enabled: bool = False
     media_token_env: Key | None = None
+    photo_location_enabled: bool = False
     health_flows_enabled: bool = False
     health_flow_areas: list[Key] = Field(default_factory=list, max_length=100)
     handoff: HandoffConfig | None = None

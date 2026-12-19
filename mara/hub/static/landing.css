@@ -1,0 +1,68 @@
+.landing-intro {
+  padding-block: clamp(12px, 3vw, 38px) 24px;
+}
+
+.landing-region {
+  color: var(--atlas-teal);
+  font-size: .86rem;
+  font-weight: 720;
+  margin-bottom: 7px;
+}
+
+.landing-intro h1 { font-size: clamp(2.2rem, 5vw, 3.55rem); }
+.landing-intro > p:last-child { color: var(--atlas-muted); margin-top: 9px; }
+.landing-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2.4fr) minmax(260px, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+
+.public-climate { grid-area: 1 / 1; padding: clamp(12px, 2vw, 20px); }
+.landing-access { grid-area: 1 / 2; }
+.public-map-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 12px;
+}
+
+.map-kind { font-size: .78rem; font-weight: 700; color: var(--atlas-muted); }
+#public-map { height: clamp(305px, 39vw, 440px); }
+#public-map .leaflet-tile-pane { filter: saturate(.72); }
+:is(#public-map-status, #public-map-tiles):not(:empty) { margin-top: 8px; }
+
+.public-legend, .public-areas { list-style: none; padding: 0; margin: 0; }
+.public-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; }
+.public-legend li { display: flex; align-items: center; gap: 6px; font-size: .79rem; }
+.public-legend i { width: .72rem; height: .72rem; border-radius: 50%; background: var(--risk-color); }
+.public-areas li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--atlas-line);
+  font-size: .9rem;
+}
+.public-areas:not(:empty) { margin-top: 12px; }
+.public-areas .meta { grid-column: 1 / -1; }
+.public-areas a { color: var(--atlas-teal); }
+
+.sign-in-panel { display: grid; gap: 14px; padding: clamp(16px, 2vw, 24px); border-top: 3px solid var(--atlas-teal); }
+.sign-in-panel h2 { margin: 0 0 1px; }
+.sign-in-panel button { min-height: 43px; }
+.sign-in-panel input { min-height: 43px; }
+#sign-in-notice { color: #903527; font-size: .87rem; }
+#sign-in-notice:empty { display: none; }
+.landing-links { display: grid; gap: 8px; margin: 15px 3px 0; }
+.landing-links a { color: var(--atlas-navy); font-size: .89rem; font-weight: 650; }
+
+@media (max-width: 740px) {
+  .landing-grid { grid-template-columns: 1fr; }
+  .landing-access { grid-area: 1 / 1; }
+  .public-climate { grid-area: 2 / 1; }
+  .landing-links { display: flex; flex-wrap: wrap; gap: 7px 18px; }
+  #public-map { height: 325px; }
+}

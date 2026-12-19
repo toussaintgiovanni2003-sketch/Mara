@@ -3,29 +3,57 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Climate resilience hub</title>
+  <title>MaRa | Climate resilience</title>
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/atlas.css">
   <link rel="stylesheet" href="/static/hub.css">
+  <link rel="stylesheet" href="/static/landing.css">
   <script defer src="/static/vendor/leaflet/leaflet.js"></script>
   <script defer src="/static/hub.js"></script>
+  <script defer src="/static/landing.js"></script>
 </head>
 <body>
   <header class="masthead"><div class="shell masthead-content">
-    <a class="brand" href="#overview"><i class="atlas-mark" aria-hidden="true"></i>MaRa <span>ATLAS</span></a>
+    <a class="brand" href="/"><i class="atlas-mark" aria-hidden="true"></i>MaRa <span>ATLAS</span></a>
     <a class="resident-entry" href="/resident">Resident portal</a>
   </div></header>
   <main class="shell">
-    <div class="page-title">
-      <h1>Climate resilience</h1>
+    <div id="landing">
+      <div class="landing-intro">
+        <p class="landing-region">Trinidad and Tobago</p>
+        <h1>Climate vulnerability</h1>
+        <p>Explore area assessments or sign in to review reports.</p>
+      </div>
+      <div class="landing-grid">
+        <aside class="landing-access">
+          <form id="access" class="panel sign-in-panel" method="post" action="/api/auth/login" aria-labelledby="sign-in-heading">
+            <h2 id="sign-in-heading">Reviewer sign-in</h2>
+            <div><label for="username">Username</label><input id="username" name="username" autocomplete="username" required></div>
+            <div><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
+            <button type="submit">Sign in</button>
+            <p id="sign-in-notice" role="alert"></p>
+          </form>
+          <div class="landing-links">
+            <a href="/resident">Report a local hazard</a>
+            <a href="https://www.metoffice.gov.tt/" rel="noopener noreferrer">Official weather alerts</a>
+          </div>
+        </aside>
+        <section class="panel public-climate" aria-labelledby="public-map-heading">
+          <div class="public-map-header"><h2 id="public-map-heading">Vulnerability map</h2><span id="public-map-kind" class="map-kind" hidden></span></div>
+          <div id="public-map" class="osm-map" role="region" aria-label="Public climate vulnerability map of Trinidad and Tobago"></div>
+          <p id="public-map-tiles" class="meta" role="status"></p>
+          <p id="public-map-status" class="meta" role="status"></p>
+          <ul id="public-map-legend" class="public-legend" aria-label="Vulnerability levels" hidden></ul>
+          <ul id="public-map-areas" class="public-areas" aria-label="Area assessments"></ul>
+        </section>
+      </div>
+    </div>
+    <div id="workspace-heading" class="page-title" hidden>
+      <h1 tabindex="-1">Climate resilience</h1>
       <div id="account-tools" class="row" hidden><span id="account-name" class="meta"></span>
         <button id="refresh" class="secondary" type="button">Refresh</button>
         <button id="sign-out" class="secondary" type="button">Sign out</button></div>
     </div>
-    <form id="access" class="panel access">
-      <div><label for="token">Reviewer token</label><input id="token" type="password" autocomplete="off" required></div>
-      <button type="submit">Open workspace</button>
-    </form>
     <p id="notice" role="status"></p>
     <div id="workspace" hidden>
       <nav aria-label="Workspace sections" class="nav">

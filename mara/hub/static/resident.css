@@ -47,6 +47,8 @@ h3 { font-size: 1.08rem; }
 .mesh-report summary { cursor: pointer; color: var(--atlas-teal); font-weight: 650; }
 .mesh-report label { margin: .55rem 0; }
 .mesh-report textarea { display: block; resize: none; font-weight: 500; }
+#location-map { height: 260px; margin-top: .7rem; border-radius: .5rem; border: 1px solid var(--border); }
+#location-status:not(:empty) { margin-top: .6rem; }
 .status { font-size: .9rem; }
 .status:empty { display: none; }
 

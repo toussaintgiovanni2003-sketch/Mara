@@ -44,7 +44,11 @@ async function request(path, data) {
   }
   const response = await fetch(path, options);
   const body = await response.json();
-  if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Check the submitted fields.");
+  if (!response.ok) {
+    const error = new Error(typeof body.detail === "string" ? body.detail : "Check the submitted fields.");
+    error.status = response.status;
+    throw error;
+  }
   return body;
 }
 
@@ -58,6 +62,11 @@ async function run(operation, control, notice = byId("notice")) {
     await operation();
     await refresh();
   } catch (error) {
+    if (error.status === 401 && token) {
+      token = "";
+      window.location.reload();
+      return;
+    }
     notice.textContent = error.message || "Request failed.";
   } finally {
     busy = false;
@@ -118,6 +127,35 @@ function badge(value) {
   const tag = node("span", labelFor(value), "badge");
   tag.dataset.state = value;
   return tag;
+}
+
+function terrainSummary(context) {
+  const panel = node("div", "", "terrain-summary");
+  const terrain = context.terrain;
+  const record = (label, citation) => {
+    const line = node("p", label);
+    const source = node(citation.source_url ? "a" : "span", citation.source);
+    if (citation.source_url) source.href = citation.source_url;
+    line.append(node("br"), source, " · " + citation.as_of);
+    return line;
+  };
+  if (context.kind === "demo" && (terrain || context.flood_susceptibility.length)) {
+    panel.append(node("p", "Exercise data", "meta"));
+  }
+  if (terrain) {
+    const readings = [labelFor(terrain.basis)];
+    if (terrain.elevation_m !== null) readings.push(terrain.elevation_m + " m elevation");
+    if (terrain.slope_degrees !== null) readings.push(terrain.slope_degrees + "° slope");
+    if (terrain.resolution_m !== null) readings.push(terrain.resolution_m + " m resolution");
+    panel.append(record(readings.join(" · "), terrain));
+  } else {
+    panel.append(node("p", "Terrain measurements unavailable.", "meta"));
+  }
+  for (const hazard of context.flood_susceptibility) {
+    panel.append(record(labelFor(hazard.hazard) + " susceptibility · " + labelFor(hazard.level), hazard));
+  }
+  if (!context.flood_susceptibility.length) panel.append(node("p", "Flood susceptibility unassessed.", "meta"));
+  return panel;
 }
 
 function evidenceCard(item, interactive = true) {
@@ -193,6 +231,8 @@ function evidenceCard(item, interactive = true) {
           image.addEventListener("load", () => URL.revokeObjectURL(url), {once: true});
           image.addEventListener("error", () => URL.revokeObjectURL(url), {once: true});
           result.replaceChildren(image);
+          const area = response.headers.get("X-MaRa-Photo-Area");
+          if (area) result.append(node("p", "Photo GPS suggests " + area + ". Confirm against the report.", "meta"));
         } catch {
           result.replaceChildren(node("p", "Photo unavailable from WhatsApp.", "meta"));
         } finally {
@@ -203,6 +243,20 @@ function evidenceCard(item, interactive = true) {
     }
   }
   article.append(details);
+  if (interactive && (item.kind === "weather" || item.kind === "community")) {
+    const terrain = node("details", "");
+    terrain.append(node("summary", "Terrain and flood susceptibility"));
+    terrain.addEventListener("toggle", async () => {
+      if (!terrain.open || terrain.dataset.loaded) return;
+      terrain.dataset.loaded = "true";
+      try {
+        terrain.append(terrainSummary(await request("/api/terrain/" + encodeURIComponent(item.area))));
+      } catch {
+        terrain.append(node("p", "Area context unavailable.", "meta"));
+      }
+    });
+    article.append(terrain);
+  }
   if (interactive && item.decision === "pending") {
     article.append(reviewForm("/api/evidence/" + item.id + "/review", item.id, "verified", "Verify source"));
   } else if (interactive && item.decision === "verified") {
@@ -386,7 +440,7 @@ function briefCard(item) {
   for (const suggestion of draft.suggestions) {
     const task = node("li", "");
     task.append(node("strong", labelFor(suggestion.action) + " · " +
-      (suggestion.origin === "local-model" ? "AI draft" : "Rules")),
+      (suggestion.origin === "openai" ? "OpenAI draft" : suggestion.origin === "local-model" ? "Local AI draft" : "Rules")),
       node("p", suggestion.rationale));
     if (suggestion.procedure_id) task.append(node("p", "Procedure " + suggestion.procedure_id, "meta"));
     task.append(evidenceLinks(suggestion.evidence_ids));
@@ -403,6 +457,11 @@ function briefCard(item) {
       " · " + procedure.version + " · " + procedure.reference + " · " + procedure.excerpt, "meta"));
   }
   article.append(details);
+  if (draft.terrain_context && (draft.terrain_context.terrain || draft.terrain_context.flood_susceptibility.length)) {
+    const terrain = node("details", "");
+    terrain.append(node("summary", "Terrain and flood susceptibility"), terrainSummary(draft.terrain_context));
+    article.append(terrain);
+  }
   for (const issue of draft.weather_quality || []) {
     article.append(node("p", "Weather quality · " + issue.issues.join(", ").replaceAll("_", " ") +
       " · Evidence " + issue.evidence_ids.join(", "), "meta"));
@@ -743,6 +802,8 @@ async function refresh() {
     formatTime(review.created_at) + " · " + review.reviewer + " · " + review.target_id + " · " + review.decision, "meta")));
   const model = await request("/api/model");
   const status = {
+    configured: model.model + " configured through OpenAI · drafts identify the method used.",
+    missing_key: "OpenAI is configured. Rules used until the server has an API key.",
     installed: model.model + " installed locally · draft results identify the actual method used.",
     not_installed: model.model + " missing locally · rules available.",
     unavailable: model.model + " configured; local Ollama unreachable · rules available.",
@@ -753,22 +814,42 @@ async function refresh() {
   await renderChiaPanels();
   byId("workspace").hidden = false;
   byId("account-tools").hidden = false;
-  byId("access").hidden = true;
+  byId("landing").hidden = true;
+  byId("workspace-heading").hidden = false;
   renderView();
 }
 
-byId("access").addEventListener("submit", event => {
+byId("access").addEventListener("submit", async event => {
   event.preventDefault();
   if (busy) return;
-  token = byId("token").value;
-  byId("token").value = "";
-  byId("workspace").hidden = true;
-  void run(async () => {}, event.submitter);
+  busy = true;
+  event.submitter.disabled = true;
+  const notice = byId("sign-in-notice");
+  const password = byId("password");
+  notice.textContent = "";
+  try {
+    const session = await request("/api/auth/login", {username: byId("username").value.trim(), password: password.value});
+    password.value = "";
+    token = session.token;
+    await refresh();
+    byId("workspace-heading").querySelector("h1").focus();
+  } catch (error) {
+    token = "";
+    password.value = "";
+    notice.textContent = error.message || "Sign-in failed.";
+    password.focus();
+  } finally {
+    event.submitter.disabled = false;
+    busy = false;
+  }
 });
 function renderView() {
+  if (byId("workspace").hidden) return;
   const views = [...document.querySelectorAll("[data-view]")];
   const available = [...document.querySelectorAll(".nav a:not([hidden])")];
-  const active = views.find(view => available.some(link => link.hash === location.hash && link.hash === "#" + view.id)) || views.find(view => "#" + view.id === available[0]?.hash) || views[0];
+  const target = available.find(link => link.hash === location.hash) ?? available[0];
+  const active = byId(target.hash.slice(1));
+  if (location.hash !== target.hash) history.replaceState(null, "", target.hash);
   for (const view of views) view.hidden = view !== active;
   if (active.id === "overview") renderMap();
   if (active.id === "community-view") renderMap(true);
@@ -784,7 +865,10 @@ for (const section of ["evidence", "community"]) {
   form.addEventListener("submit", event => event.preventDefault());
   form.addEventListener("reset", () => requestAnimationFrame(() => renderEvidence(section)));
 }
-byId("sign-out").addEventListener("click", () => location.replace(location.pathname));
+byId("sign-out").addEventListener("click", () => {
+  token = "";
+  location.replace(location.pathname);
+});
 
 byId("refresh").addEventListener("click", event => void run(async () => {}, event.currentTarget));
 byId("draft").addEventListener("submit", event => {

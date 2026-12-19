@@ -31,6 +31,43 @@ Install the GDAL command-line tools for the CHIRPS adapter and decompress the so
 
 The example PM2.5 rule uses source `open-meteo-cams`, report type `forecast` and a 1440-minute window. Register that source before loading the rules, or edit the rule to match your source name. Enable a rule only with an approved exercise threshold and a registered source. The rule selects a questionnaire for reviewer consideration.
 
+## Public climate vulnerability map
+
+Configure the `public_climate` block only with coarse area centroids and assessments approved for public display. The public route reads this block independently of reviewer map areas, weather stations, resident reports and health data. It rounds the configured coordinates to two decimal places. Use `kind: "demo"` for synthetic exercises and `kind: "published"` for approved assessments. Omit `vulnerability` for an area awaiting assessment. MaRa displays that area's status as **Unassessed**.
+
+```json
+{
+  "public_climate": {
+    "kind": "demo",
+    "areas": {
+      "demo-area": {
+        "label": "Fictional exercise area",
+        "latitude": 10.65,
+        "longitude": -61.51,
+        "vulnerability": {
+          "level": "moderate",
+          "source": "Fictional exercise assessment",
+          "as_of": "2026-01-15"
+        }
+      }
+    }
+  }
+}
+```
+
+For approved assessed areas, include the assessment source and date. The optional `source_url` accepts a public HTTPS citation without credentials or query parameters.
+
+## Terrain and flood susceptibility
+
+Configure `terrain_context` separately from the public map. Climate, Vulnerability and Admin reviewers can see the context by reporting area and in new relevant planning briefs. The bundled terrain and susceptibility values are synthetic. For operational areas, use a cited approved DEM and a separate approved river, urban or coastal flood susceptibility assessment. Missing context remains unavailable. Low elevation or shallow slope alone cannot establish a flood hazard or event.
+
+Use the optional sampler with a locally approved north-up WGS84 elevation GeoTIFF whose elevation values are in metres. It reports center-cell elevation, a slope estimated from adjacent cells, and sampling resolution. Copy its output under `terrain_context.areas.<area>.terrain` and retain the dataset attribution.
+
+```sh
+python -m mara.hub.terrain_sample /path/to/approved-dem.tif \
+  --latitude 10.65 --longitude -61.51 --source 'Approved DEM release' --as-of 2026-01-15
+```
+
 ## Next dataset integrations
 
 1. Validate administrative areas and licences for the HDX boundaries and population tables. Add area-level denominators with source year and spatial resolution visible before displaying exposure estimates.
