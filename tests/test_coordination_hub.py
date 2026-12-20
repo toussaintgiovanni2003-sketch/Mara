@@ -485,12 +485,18 @@ def test_signed_whatsapp_intake_minimizes_reports_and_ignores_other_numbers(tmp_
     import json
 
     from mara.hub.api import WhatsAppConfig
+    from mara.hub.vulnerability import ResidentConfig
 
     config = Config.model_validate_json((EXAMPLE / "config.json").read_bytes())
     config.procedure_file = EXAMPLE / "procedures.json"
     config.whatsapp = WhatsAppConfig(source="community-example", phone_number_id="123",
-                                     app_secret_env="FIXTURE_META_SECRET", verify_token_env="FIXTURE_META_VERIFY")
+                                     app_secret_env="FIXTURE_META_SECRET", verify_token_env="FIXTURE_META_VERIFY",
+                                     hazard_flows_enabled=True, media_token_env="FIXTURE_META_MEDIA")
+    config.resident = ResidentConfig(whatsapp_number="15550101234", areas={
+        "example-district": "Example district", "unapproved": "Unapproved for WhatsApp",
+    })
     envs = (config.privacy_key_env, config.reviewer_token_env, "FIXTURE_META_SECRET", "FIXTURE_META_VERIFY",
+            "FIXTURE_META_MEDIA",
             *(item.token_env for item in config.sources.values()),
             *(item.token_env for item in config.reviewers.values()))
     for env in envs:
@@ -506,8 +512,19 @@ def test_signed_whatsapp_intake_minimizes_reports_and_ignores_other_numbers(tmp_
             "example-district | street blocked, contact demo@example.invalid",
             "unapproved | blocked road",
             "example-district | road is not blocked",
+            "My health profile",
         ])
     ]
+    answers = {"questionnaire": "chia_hazard_v1", "area": "example-district", "issue": "wildfire",
+               "site_type": "other", "observed_when": "just_now", "flow_token": "fixture-flow-token",
+               "photos": [{"id": "5678"}]}
+    messages.extend({"id": f"flow-{index}", "from": "5555555555", "timestamp": stamp,
+                     "type": "interactive", "interactive": {"type": "nfm_reply", "nfm_reply": {
+                         "response_json": json.dumps(answer),
+                     }}}
+                    for index, answer in enumerate([answers, answers | {"area": "unapproved"},
+                        answers | {"questionnaire": "chia_hazard_test_v2"},
+                        answers | {"health_profile": "Private profile values"}]))
     value = {"metadata": {"phone_number_id": "123"}, "messages": messages}
 
     def signed(payload):
@@ -519,6 +536,10 @@ def test_signed_whatsapp_intake_minimizes_reports_and_ignores_other_numbers(tmp_
 
     database = tmp_path / "whatsapp.sqlite3"
     with TestClient(create_app(config, database)) as client:
+        public = client.get("/api/resident/config").json()
+        assert public["whatsapp_number"] == "15550101234"
+        assert public["whatsapp_areas"] == ["example-district"]
+        assert public["whatsapp_health_enabled"] is False
         assert client.get(path, params=params).status_code == 403
         params["hub.verify_token"] = "FIXTURE_META_VERIFY" + "x" * 40
         assert client.get(path, params=params).text == "fictional"
@@ -526,12 +547,25 @@ def test_signed_whatsapp_intake_minimizes_reports_and_ignores_other_numbers(tmp_
         assert client.post(path, content=body).status_code == 403
         wrong, wrong_signature = signed(value | {"metadata": {"phone_number_id": "456"}})
         assert client.post(path, content=wrong, headers=wrong_signature).json() == {"accepted": 0}
-        assert client.post(path, content=body, headers=signature).json() == {"accepted": 2}
+        assert client.post(path, content=body, headers=signature).json() == {"accepted": 3}
         assert client.post(path, content=body, headers=signature).json() == {"accepted": 0}
-        records = client.get("/api/dashboard", headers=REVIEWER).json()["community_evidence"]
-        assert {record["payload"]["topic"] for record in records} == {"drainage", "road_blockage"}
+        community = headers("MARA_COMMUNITY_REVIEWER_TOKEN")
+        records = client.get("/api/dashboard", headers=community).json()["community_evidence"]
+        assert {record["payload"]["topic"] for record in records} == {"drainage", "road_blockage", "wildfire"}
         assert {record["decision"] for record in records} == {"pending"}
-    for private in (b"5555555555", b"demo@example.invalid", b"fictional library", b"fixture-0"):
+        assert {record["privacy"]["channel"] for record in records} == {"whatsapp"}
+        (wildfire,) = [record for record in records if record["payload"]["topic"] == "wildfire"]
+        photo = f"/api/evidence/{wildfire['id']}/whatsapp-photo"
+        monkeypatch.setattr("mara.hub.api.fetch_photo", lambda *args: (b"fictional-image", "image/png"))
+        assert client.get(photo, headers=headers("MARA_HEALTH_REVIEWER_TOKEN")).status_code == 403
+        image = client.get(photo, headers=community)
+        assert image.content == b"fictional-image"
+        assert image.headers["cache-control"] == "no-store"
+        config.whatsapp.flows_pilot_enabled = True
+        config.whatsapp.hazard_flows_enabled = False
+        assert client.get(photo, headers=community).status_code == 404
+    for private in (b"5555555555", b"demo@example.invalid", b"fictional library", b"fixture-0",
+                    b"fixture-flow-token", b"Private profile values"):
         assert private not in database.read_bytes()
 
 

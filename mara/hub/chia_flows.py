@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from .models import Key, StrictShape, Weather
+from .models import HazardReportTopic, Key, StrictShape, Weather
 from .surveillance import weather_value_plausible
 
 Context = Literal["heat", "rainfall", "air_quality"]
@@ -14,6 +14,8 @@ Symptom = Literal["headache", "dizziness", "nausea", "muscle_cramps", "unusual_t
                   "eye_irritation", "wheezing", "other", "none", "skip"]
 QUESTIONNAIRES = {context: f"chia_{context}_test_v3" for context in ("heat", "rainfall", "air_quality")}
 HEALTH_QUESTIONNAIRES = {context: f"chia_{context}_v1" for context in QUESTIONNAIRES}
+HAZARD_QUESTIONNAIRE = "chia_hazard_v1"
+HAZARD_PILOT_QUESTIONNAIRE = "chia_hazard_test_v2"
 QUESTIONNAIRE_CONTEXTS = {identifier: context for forms in (QUESTIONNAIRES, HEALTH_QUESTIONNAIRES)
                           for context, identifier in forms.items()}
 SYMPTOMS = {
@@ -62,10 +64,10 @@ class SymptomAnswers(StrictShape):
 
 
 class HazardAnswers(StrictShape):
-    questionnaire: Literal["chia_hazard_test_v2"]
+    questionnaire: Literal["chia_hazard_v1", "chia_hazard_test_v2"]
     area: Key
     site_type: Literal["road", "drain", "school", "clinic", "other"]
-    issue: Literal["flooding", "road_blockage", "drainage"]
+    issue: HazardReportTopic
     observed_when: Literal["just_now", "earlier_today", "yesterday", "unsure"]
     photos: Annotated[list[dict], Field(max_length=1)] = Field(default_factory=list)
 

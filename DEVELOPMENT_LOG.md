@@ -187,3 +187,40 @@
 - Added operational CHIA heat, rainfall and air-quality Flows with a consent field and a dedicated mode for approved reporting areas. MaRa aligns releasable WhatsApp totals and verified clinical measures by coarse area, topic and closed UTC week. The former exercise flows remain separate. The comparison keeps each clinical release and the community denominator distinct.
 - Added local OpenEMR OCR for immunization cards and scanned clinical records. The authorized review page surfaces draft text and unambiguous labeled fields. The scan and draft are not sent to MaRa. Staff check the source and file information through their clinical process.
 - All 83 Python tests passed with two optional skips, and the PHP reporting and OCR field assertions passed. Verified actual Tesseract extraction from synthetic PNG and JPEG images, hospital FHIR multipart intake to a real isolated MaRa API with access-control stubs, and CHIA signed survey intake with a verified facility release. Full OpenEMR installation, live facility reporting access and Meta publication remain deployment checks.
+
+## Resident portal, vulnerability review and facility releases
+
+- Added a mobile resident portal for voluntary WhatsApp symptom and hazard reporting, optional web reporting and official weather links. Resident health profiles use browser-local encryption with password-based locking, password changes and deletion. Profiles stay in the browser and are independent of reporting.
+- Separated Weather, Health and Vulnerability in the reviewer UI. Added water interruption, wildfire, landslide, extreme heat impact and coastal erosion alongside blocked drains, flooding and road blockages. Web and signed WhatsApp intake use controlled topics. Agency links suggest WASA, the Fire Service or the relevant Disaster Management Unit, with area-specific overrides for agencies such as TEMA. Reviewers handle referrals manually.
+- Added role-scoped facility upload through approved unstratified FHIR profiles. Closed-week validation, coverage and suppression run before an upload enters the Health review queue. Identical retries reuse the original receipt and uploader provenance.
+- All 112 Python tests passed with two optional model tests skipped. Chromium verified the resident portal at phone width, WhatsApp report prefills, WASA and TEMA referrals, web intake, vulnerability filtering, facility upload and the pending Health record. Profile lock, unlock, edit, password change and deletion were checked with synthetic data.
+- Deployment still requires the approved WhatsApp callback and published Flows, authorized reporting profiles for live facility data, and agreement with agencies on how to handle referrals.
+
+## ATLAS interface and community reporting channels
+
+- Applied the ATLAS navy, teal and white palette to the resident portal, private hub and OpenEMR facility screens. Shortened labels and surfaced the facility upload directly in Health.
+- Restricted WhatsApp report links to configured reporting areas. Signed text and authorized hazard Flow replies appear in the Vulnerability queue by channel. Personal health profiles stay encrypted in the resident's browser. WhatsApp has no profile access or account linking.
+- Added the Meshtastic text report gateway with a dedicated secondary channel, enrolled nodes, approved reporting areas, keyed replay detection and a local queue for hub outages. It forwards coarse reports for human review. The portal can prepare the same report text for Meshtastic and WhatsApp.
+- Verified the actual OpenEMR PHP module's FHIR R4 export through the Health upload using the bundled matching profile. Verified 136 Python tests and both OpenEMR PHP checks with two optional model tests skipped. Chromium checked the phone layout, channel filters, OpenStreetMap tiles, official referrals and pending facility intake with synthetic data.
+- Live deployment requires a Meta reporting callback and published Flows for structured submissions. The Meshtastic gateway needs a two-radio field check and any relays, backup power and authorized radio settings required for the coverage area.
+
+## WhatsApp resident handoff
+
+- Added optional replies to signed inbound `MENU`, `PROFILE`, `HAZARD`, `HEAT`, `RAIN` and `AIR` commands. Profile and hazard links open the intended mobile website sections. Published Flow IDs can be assigned through configuration once their intake modes are enabled.
+- Replies use the signed event's recipient only in memory. A short-lived keyed claim prevents duplicate sends across retries and restarts, and provider failures do not roll back saved reports. Replies are disabled by default.
+- Verified 139 Python tests with two optional model tests skipped. Synthetic webhook tests checked both recipient formats, links, Flow launch payloads, duplicate delivery and provider failure. Chromium checked direct links at phone width. Live Meta activation still requires the published Flow IDs, public resident URL, staffed contact and host secrets. See [WhatsApp handoff](WHATSAPP_HANDOFF.md).
+
+## Public climate map, reviewer sign-in and photo-assisted analysis
+
+- Added a public OpenStreetMap landing page with coarse, explicitly configured vulnerability assessments and synthetic exercise labels. The public API excludes reviewed reports and private source locations. Username and password sign-in issues an eight-hour session and routes each reviewer to their existing role. Existing service and reviewer API clients keep bearer access.
+- Added opt-in reporting-area suggestions from photo GPS or a map pin, with manual confirmation and an optional local visible-hazard classifier. The lookup returns a coarse area and discards exact coordinates and image bytes. Authorized WhatsApp photo review can optionally show a GPS suggestion. Missing or ambiguous location metadata stays unknown.
+- Added role-scoped terrain measurements and cited flood susceptibility context. The optional GDAL sampler measured synthetic elevation and slope and rejected no-data. Area context is attached to relevant new planning briefs.
+- Added an optional OpenAI Responses provider for structured planning. It receives allowlisted evidence and falls back to rules on failure. OpenAI requests were mocked. Live activation requires an approved model and server-side API key.
+- Verified 176 Python tests with two optional model tests skipped. Chromium checked the public map, mobile layout, invalid sign-in, all four role routes, terrain detail and a synthetic photo GPS lookup. Public ratings and terrain examples require approved replacements before a live pilot.
+
+## Community checks and full demo runner
+
+- Added three map-linked resident checks for rain and drainage, extreme heat, and waste pollution. Residents can answer a preparedness question, mark the activity complete and optionally prefill a report. Progress stays in the browser and does not depend on report submission.
+- Added the controlled waste dumping topic for web, WhatsApp text and Flows, and Meshtastic. The Vulnerability queue shows the Environmental Management Authority referral and keeps reports pending for review. Updated WhatsApp forms require publication in Meta before the choice appears in live chat.
+- Added a localhost demo runner with a fresh synthetic database, example reporting areas, temporary reviewer accounts and a rules-based planning brief. Added the hosted demo readiness checklist and the two-phone walkthrough.
+- Verified 183 Python tests with two optional model tests skipped. Chromium checked the public map handoff, wrong and right answers, browser-local completion, and an explicit fictional waste report entering pending review. Hosted phone testing and live WhatsApp, OpenAI and Meshtastic verification remain deployment tasks.

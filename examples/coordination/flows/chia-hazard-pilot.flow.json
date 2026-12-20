@@ -78,6 +78,30 @@
                   {
                     "id": "drainage",
                     "title": "Clogged drain"
+                  },
+                  {
+                    "id": "waste_dumping",
+                    "title": "Visible waste dumping"
+                  },
+                  {
+                    "id": "water_service_disruption",
+                    "title": "Water service disruption"
+                  },
+                  {
+                    "id": "wildfire",
+                    "title": "Wildfire or bushfire"
+                  },
+                  {
+                    "id": "heat_impact",
+                    "title": "Heat-related disruption"
+                  },
+                  {
+                    "id": "landslide",
+                    "title": "Landslide or mudslide"
+                  },
+                  {
+                    "id": "coastal_erosion",
+                    "title": "Coastal erosion"
                   }
                 ]
               },

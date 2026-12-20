@@ -3,35 +3,65 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Climate resilience hub</title>
+  <title>MaRa | Climate resilience</title>
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/static/atlas.css">
   <link rel="stylesheet" href="/static/hub.css">
+  <link rel="stylesheet" href="/static/landing.css">
   <script defer src="/static/vendor/leaflet/leaflet.js"></script>
   <script defer src="/static/hub.js"></script>
+  <script defer src="/static/landing.js"></script>
 </head>
 <body>
   <header class="masthead"><div class="shell masthead-content">
-    <a class="brand" href="#overview"><span class="brand-mark">MaRa</span> Climate resilience</a>
-    <span>Trinidad &amp; Tobago</span>
+    <a class="brand" href="/"><i class="atlas-mark" aria-hidden="true"></i>MaRa <span>ATLAS</span></a>
+    <a class="resident-entry" href="/resident">Resident portal</a>
   </div></header>
   <main class="shell">
-    <div class="page-title">
-      <div><h1>Climate resilience</h1><p class="intro">Review forecasts, ground reports and public-health signals in one place.</p></div>
+    <div id="landing">
+      <div class="landing-intro">
+        <p class="landing-region">Trinidad and Tobago</p>
+        <h1>Climate vulnerability</h1>
+        <p>Explore area assessments or sign in to review reports.</p>
+      </div>
+      <div class="landing-grid">
+        <aside class="landing-access">
+          <form id="access" class="panel sign-in-panel" method="post" action="/api/auth/login" aria-labelledby="sign-in-heading">
+            <h2 id="sign-in-heading">Reviewer sign-in</h2>
+            <div><label for="username">Username</label><input id="username" name="username" autocomplete="username" required></div>
+            <div><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
+            <button type="submit">Sign in</button>
+            <p id="sign-in-notice" role="alert"></p>
+          </form>
+          <div class="landing-links">
+            <a href="/resident#community-checks">Try a community check</a>
+            <a href="/resident">Report a local hazard</a>
+            <a href="https://www.metoffice.gov.tt/" rel="noopener noreferrer">Official weather alerts</a>
+          </div>
+        </aside>
+        <section class="panel public-climate" aria-labelledby="public-map-heading">
+          <div class="public-map-header"><h2 id="public-map-heading">Vulnerability map</h2><span id="public-map-kind" class="map-kind" hidden></span></div>
+          <div id="public-map" class="osm-map" role="region" aria-label="Public climate vulnerability map of Trinidad and Tobago"></div>
+          <p id="public-map-tiles" class="meta" role="status"></p>
+          <p id="public-map-status" class="meta" role="status"></p>
+          <ul id="public-map-legend" class="public-legend" aria-label="Vulnerability levels" hidden></ul>
+          <ul id="public-map-areas" class="public-areas" aria-label="Area assessments"></ul>
+        </section>
+      </div>
+    </div>
+    <div id="workspace-heading" class="page-title" hidden>
+      <h1 tabindex="-1">Climate resilience</h1>
       <div id="account-tools" class="row" hidden><span id="account-name" class="meta"></span>
         <button id="refresh" class="secondary" type="button">Refresh</button>
         <button id="sign-out" class="secondary" type="button">Sign out</button></div>
     </div>
-    <form id="access" class="panel access">
-      <div><label for="token">Reviewer token</label><input id="token" type="password" autocomplete="off" required></div>
-      <button type="submit">Open workspace</button>
-    </form>
     <p id="notice" role="status"></p>
     <div id="workspace" hidden>
       <nav aria-label="Workspace sections" class="nav">
         <a id="overview-nav" href="#overview" aria-current="page">Overview</a>
-        <a href="#evidence-view" data-stream="weather">Climate</a>
+        <a href="#evidence-view" data-stream="weather">Weather</a>
         <a href="#health-view" data-stream="health">Health</a>
-        <a href="#community-view" data-stream="community">Community</a>
+        <a href="#community-view" data-stream="community">Vulnerability</a>
         <a id="quality-nav" href="#surveillance-view">Data quality</a>
         <a id="plans-nav" href="#brief-view">Climate plans &amp; warnings</a>
       </nav>
@@ -40,8 +70,8 @@
         <div id="counts" class="metrics"></div>
         <div class="overview-grid">
         <section class="panel map-panel">
-          <div class="heading"><div><h2>Coverage map</h2><p class="meta">Area-level reporting coverage. Markers represent configured areas.</p></div>
-          <div><label for="map-stream">Map layer</label><select id="map-stream"><option value="weather">Climate</option><option value="health">Health reports</option><option value="community">Community</option></select></div></div>
+          <div class="heading"><h2>Coverage map</h2>
+          <div><label for="map-stream">Map layer</label><select id="map-stream"><option value="weather">Climate</option><option value="health">Health reports</option><option value="community">Vulnerability</option></select></div></div>
           <div class="map-layout">
             <div>
               <div id="area-map" class="osm-map" role="region" aria-label="Coverage map of Trinidad and Tobago"></div>
@@ -53,7 +83,7 @@
         <section class="panel coordinator">
           <h3>AI coordinator</h3>
           <div class="streams">
-            <a href="#evidence-view">Climate</a><a href="#community-view">Community</a><a href="#health-view">Health</a>
+            <a href="#evidence-view">Climate</a><a href="#community-view">Vulnerability</a><a href="#health-view">Health</a>
           </div>
           <div class="brain" aria-hidden="true">
             <svg viewBox="0 0 40 36" width="40" height="36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -65,7 +95,6 @@
         </div>
         <section class="panel">
           <h2>Source watch</h2>
-          <p class="meta">Last received records by registered source. A missing record leaves conditions unknown.</p>
           <div id="watch"></div>
         </section>
         <details class="panel history"><summary>Recent review history</summary><div id="reviews"></div></details>
@@ -92,17 +121,18 @@
         </section>
       </section>
       <section id="community-view" data-view hidden>
-        <div class="heading"><h2>Community reports</h2><p class="meta" id="community-count" role="status"></p></div>
-        <p class="meta" id="whatsapp-hint" hidden>For WhatsApp, send the approved area code and what happened. Example: <code>example-district | clogged drain</code></p>
+        <div class="heading"><h2>Disaster vulnerability</h2><p class="meta" id="community-count" role="status"></p></div>
+        <div id="vulnerability-counts" class="metrics"></div>
         <form id="community-filter" class="panel form-row" role="search" aria-label="Filter community reports">
           <div><label for="community-state">Review state</label><select id="community-state"><option value="">Any state</option><option value="pending">Pending review</option><option value="verified">Verified</option><option value="rejected">Rejected</option><option value="withdrawn">Withdrawn</option></select></div>
-          <div class="grow"><label for="community-search">Search by area, source, or report type</label><input id="community-search" type="search"></div>
+          <div><label for="community-topic">Issue</label><select id="community-topic"><option value="">Any issue</option></select></div>
+          <div><label for="community-channel">Channel</label><select id="community-channel"><option value="">Any channel</option><option value="whatsapp">WhatsApp</option><option value="meshtastic">Meshtastic</option><option value="web">Web</option></select></div>
+          <div class="grow"><label for="community-search">Search reports</label><input id="community-search" type="search"></div>
           <button class="secondary" type="reset">Clear filters</button>
         </form>
         <div class="incident-layout">
           <section class="panel">
             <h3>Reporting areas</h3>
-            <p class="meta">Markers show configured areas.</p>
             <div id="community-map" class="osm-map" role="region" aria-label="Community reporting map"></div>
             <p id="community-map-status" class="meta map-status" role="status" hidden></p>
             <div id="community-areas" class="area-list"></div>
@@ -112,8 +142,29 @@
         </div>
       </section>
       <section id="health-view" data-view hidden>
-        <div class="heading"><div><h2>Health surveillance</h2><p class="meta">Review hospital and health centre releases alongside community symptom reports.</p></div></div>
-        <section class="panel health-sources"><h3>Health intake</h3><div id="health-watch"></div><p class="meta">Facility reports can arrive from OpenEMR or an approved aggregate feed. Health reviewers verify the release before it appears in the weekly comparison.</p></section>
+        <div class="heading"><h2>Health surveillance</h2></div>
+        <section class="panel health-sources" id="facility-intake">
+          <div class="heading"><h3>Facility report</h3><span class="format-label">OpenEMR · FHIR R4</span></div>
+          <form id="facility-upload" class="facility-fields">
+            <div><label for="facility-profile">Reporting profile</label>
+              <select id="facility-profile" name="profile" required></select>
+            </div>
+            <label for="facility-report">FHIR MeasureReport file
+              <input id="facility-report" name="report" type="file" accept=".json,application/json,application/fhir+json" required>
+            </label>
+            <div class="facility-sites">
+              <label for="facility-reporting">Reporting sites
+                <input id="facility-reporting" name="reporting_sites" type="number" min="1" max="999999999" required>
+              </label>
+              <label for="facility-expected">Expected sites
+                <input id="facility-expected" name="expected_sites" type="number" min="1" max="999999999" required>
+              </label>
+            </div>
+            <button type="submit">Submit for review</button>
+          </form>
+          <p id="facility-notice" role="status"></p>
+        </section>
+        <section class="panel health-sources"><h3>Health sources</h3><div id="health-watch"></div></section>
         <div class="form-row panel health-sources"><div><label for="health-area">Area</label><select id="health-area"><option value="">All areas</option></select></div>
         <div><label for="health-state">Review state</label><select id="health-state"><option value="">Any state</option><option value="pending">Pending review</option><option value="verified">Verified</option><option value="rejected">Rejected</option><option value="withdrawn">Withdrawn</option></select></div></div>
         <div id="health-metrics" class="metrics"></div>
@@ -142,7 +193,10 @@
           <h2>New preparedness brief</h2><p id="model-status" class="meta"></p>
           <div class="form-row">
             <div><label for="area">Area code</label><input id="area" name="area" required maxlength="96" placeholder="e.g. example-district" list="known-areas"></div>
-            <div><label for="hazard">Hazard</label><select id="hazard" name="hazard"><option>flood</option><option>heat</option><option>dengue</option><option>communications</option><option>other</option></select></div>
+            <div><label for="hazard">Hazard</label><select id="hazard" name="hazard"><option>flood</option><option>heat</option><option>dengue</option><option>communications</option>
+              <option value="water_service_disruption">Water interruption</option><option>wildfire</option>
+              <option>landslide</option><option value="coastal_erosion">Coastal erosion</option>
+              <option>other</option></select></div>
             <button type="submit">Create draft</button>
           </div>
           <details id="option-editor">

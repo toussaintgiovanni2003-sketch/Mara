@@ -59,6 +59,10 @@ class HubStore:
                     reference TEXT PRIMARY KEY, day TEXT NOT NULL, area TEXT NOT NULL,
                     questionnaire TEXT NOT NULL, answers TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS whatsapp_reply_claims (
+                    reference TEXT PRIMARY KEY, expires_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS whatsapp_reply_expiry ON whatsapp_reply_claims(expires_at);
                 CREATE TABLE IF NOT EXISTS reviews (
                     id INTEGER PRIMARY KEY, target_kind TEXT NOT NULL, target_id TEXT NOT NULL,
                     decision TEXT NOT NULL, note TEXT NOT NULL, reviewer TEXT NOT NULL, created_at TEXT NOT NULL
@@ -111,6 +115,14 @@ class HubStore:
                 INSERT INTO chia_checkins(reference, day, area, questionnaire, answers, utc_week)
                 VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(reference) DO NOTHING
             """, (reference, day, answers.area, answers.questionnaire, packed(payload), utc_week)).rowcount == 1
+
+    def claim_whatsapp_reply(self, reference, expires_at, stamp):
+        with self.connect() as db:
+            db.execute("DELETE FROM whatsapp_reply_claims WHERE expires_at <= ?", (stamp.isoformat(),))
+            return db.execute("""
+                INSERT INTO whatsapp_reply_claims(reference, expires_at)
+                VALUES (?, ?) ON CONFLICT(reference) DO NOTHING
+            """, (reference, expires_at.isoformat())).rowcount == 1
 
     def chia_summary(self, stamp):
         groups = defaultdict(list)
