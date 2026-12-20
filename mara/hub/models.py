@@ -10,7 +10,7 @@ Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 Hazard = Literal["flood", "heat", "dengue", "communications", "wildfire", "water_service_disruption",
                  "landslide", "coastal_erosion", "other"]
 Kind = Literal["weather", "health", "community"]
-DisasterTopic = Literal["water_service_disruption", "wildfire", "heat_impact", "landslide", "coastal_erosion"]
+DisasterTopic = Literal["water_service_disruption", "wildfire", "heat_impact", "landslide", "coastal_erosion", "waste_dumping"]
 HazardReportTopic = Literal["drainage", "road_blockage", "flooding", DisasterTopic]
 DISASTER_TOPIC_HAZARDS: dict[DisasterTopic, Hazard] = {
     "water_service_disruption": "water_service_disruption",
@@ -18,6 +18,7 @@ DISASTER_TOPIC_HAZARDS: dict[DisasterTopic, Hazard] = {
     "heat_impact": "heat",
     "landslide": "landslide",
     "coastal_erosion": "coastal_erosion",
+    "waste_dumping": "other",
 }
 CareSetting = Literal["hospital", "health_center"]
 ClinicalMeasure = Literal["symptom_encounters", "emergency_visits", "admissions", "immunizations"]

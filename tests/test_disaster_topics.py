@@ -21,6 +21,7 @@ DISASTER_CASES = [
     ("Landslide near the fictional field. Contact Casey.", "landslide", "landslide", "verify_observation"),
     ("Coastal erosion near the fictional field. Contact Casey.", "coastal_erosion", "coastal_erosion",
      "verify_observation"),
+    ("Solid waste dumped near 123 Fictional Road. Contact Casey.", "waste_dumping", "other", "verify_observation"),
 ]
 STAMP = datetime(2026, 12, 16, 18, 30, tzinfo=UTC)
 AREA = "example-district"
@@ -55,6 +56,7 @@ def test_disaster_reports_are_minimized_and_become_advisory_checks(message, topi
         minimized, _ = minimize(report, "fictional-alias")
         assert minimized.area == AREA
         assert "Casey" not in minimized.model_dump_json()
+        assert "123 Fictional Road" not in minimized.model_dump_json()
         assert "fictional-message" not in minimized.model_dump_json()
         assert "fictional-sender" not in minimized.model_dump_json()
         assert minimize(minimized.model_copy(update={"topic": "other"}), "second-alias")[0].topic == topic
@@ -67,7 +69,8 @@ def test_disaster_reports_are_minimized_and_become_advisory_checks(message, topi
 
 @pytest.mark.parametrize("message", [
     "No wildfire near the road", "No water service disruption", "No heat-related closure",
-    "Road flooding and a landslide", "Need water",
+    "Road flooding and a landslide", "Need water", "No visible solid waste dumping",
+    "No illegal dumping", "Flooding and waste dumping", "Waste collection was late",
 ])
 def test_disaster_text_intake_skips_negated_ambiguous_or_unrelated_topics(message):
     assert observation_topic(message) is None
@@ -85,13 +88,13 @@ def test_hazard_flow_choices_match_parser(flow_name, questionnaire, pilot, enabl
     footer = next(item for item in components if item["type"] == "Footer")
     payload = footer["on-click-action"]["payload"]
     assert payload["questionnaire"] == questionnaire
-    answer = {**payload, "area": AREA, "site_type": "other", "issue": "drainage",
+    answer = {**payload, "area": AREA, "site_type": "other", "issue": "waste_dumping",
               "observed_when": "just_now", "photos": []}
     body = event({"type": "interactive", "interactive": {
         "type": "nfm_reply", "nfm_reply": {"response_json": json.dumps(answer)},
     }})
     (report, _, _), = reports(body, "123", [AREA], STAMP, pilot, hazard_flows_enabled=enabled)
-    assert report.topic == "drainage"
+    assert report.topic == "waste_dumping"
     assert not list(reports(body, "123", [AREA], STAMP, not pilot, hazard_flows_enabled=not enabled))
 
 

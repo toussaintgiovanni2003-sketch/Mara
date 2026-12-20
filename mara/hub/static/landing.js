@@ -43,6 +43,12 @@
       if (assessment.as_of) description.append(" · " + assessment.as_of);
       row.append(description);
     }
+    const explore = document.createElement("a");
+    explore.className = "meta";
+    explore.href = "/resident?area=" + encodeURIComponent(area.id) + "#community-checks";
+    explore.textContent = "Try a community check";
+    explore.setAttribute("aria-label", "Try a community check for " + area.label);
+    row.append(explore);
     return row;
   }
 

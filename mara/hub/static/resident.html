@@ -10,12 +10,14 @@
     <link rel="stylesheet" href="/static/resident.css">
     <script src="/static/vendor/leaflet/leaflet.js" defer></script>
     <script src="/static/resident.js" defer></script>
+    <script src="/static/community_checks.js" defer></script>
 </head>
 <body>
 <header class="site-header">
     <div class="shell header-inner">
         <a class="wordmark" href="/resident" aria-label="MaRa Community home"><i class="atlas-mark" aria-hidden="true"></i>MaRa <span>ATLAS</span></a>
         <nav aria-label="Page sections">
+            <a href="#community-checks">Community checks</a>
             <a href="#vulnerability">Report a hazard</a>
             <a href="#health" id="health-nav" hidden>Health check-in</a>
             <a class="profile-nav" href="#profile">My profile</a>
@@ -27,6 +29,29 @@
         <h1>Community services</h1>
         <a id="weather-link" class="button outline" href="#" target="_blank" rel="noopener noreferrer" hidden>Official weather updates</a>
     </div>
+
+    <section id="community-checks" class="card checks" aria-labelledby="checks-title" tabindex="-1">
+        <div class="checks-heading">
+            <div>
+                <h2 id="checks-title">Community checks</h2>
+                <p class="status">Learn what to look for. Check from home or somewhere you already know is safe.</p>
+            </div>
+            <span id="checks-progress" class="state" role="status"></span>
+        </div>
+        <div id="check-choices" class="check-choices" aria-label="Choose a community check"></div>
+        <form id="check-activity" class="check-activity" hidden>
+            <fieldset>
+                <legend id="check-question" tabindex="-1"></legend>
+                <div id="check-answers" class="check-answers"></div>
+            </fieldset>
+            <button id="check-answer" class="button primary" type="submit">Check answer</button>
+            <p id="check-feedback" class="status" role="status"></p>
+            <div id="check-next" class="report-actions" hidden>
+                <button id="check-finish" class="button primary" type="button">Mark complete</button>
+                <button id="check-report" class="button outline" type="button">Prepare a report</button>
+            </div>
+        </form>
+    </section>
 
     <div class="services">
         <section id="vulnerability" class="card" aria-labelledby="vulnerability-title" tabindex="-1">

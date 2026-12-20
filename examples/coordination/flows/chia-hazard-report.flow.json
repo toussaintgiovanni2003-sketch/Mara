@@ -76,6 +76,10 @@
                     "title": "Clogged drain"
                   },
                   {
+                    "id": "waste_dumping",
+                    "title": "Visible waste dumping"
+                  },
+                  {
                     "id": "water_service_disruption",
                     "title": "Water interruption"
                   },

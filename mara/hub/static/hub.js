@@ -768,6 +768,7 @@ async function refresh() {
   const groups = [
     ["Water interruptions", ["water_service_disruption"]],
     ["Drainage and flooding", ["drainage", "flooding"]],
+    ["Waste dumping", ["waste_dumping"]],
     ["Wildfire and climate impacts", ["wildfire", "heat_impact", "landslide", "coastal_erosion"]],
   ];
   byId("vulnerability-counts").replaceChildren(...groups.map(([label, topics]) => {

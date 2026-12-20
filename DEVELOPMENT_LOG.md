@@ -217,3 +217,10 @@
 - Added role-scoped terrain measurements and cited flood susceptibility context. The optional GDAL sampler measured synthetic elevation and slope and rejected no-data. Area context is attached to relevant new planning briefs.
 - Added an optional OpenAI Responses provider for structured planning. It receives allowlisted evidence and falls back to rules on failure. OpenAI requests were mocked. Live activation requires an approved model and server-side API key.
 - Verified 176 Python tests with two optional model tests skipped. Chromium checked the public map, mobile layout, invalid sign-in, all four role routes, terrain detail and a synthetic photo GPS lookup. Public ratings and terrain examples require approved replacements before a live pilot.
+
+## Community checks and full demo runner
+
+- Added three map-linked resident checks for rain and drainage, extreme heat, and waste pollution. Residents can answer a preparedness question, mark the activity complete and optionally prefill a report. Progress stays in the browser and does not depend on report submission.
+- Added the controlled waste dumping topic for web, WhatsApp text and Flows, and Meshtastic. The Vulnerability queue shows the Environmental Management Authority referral and keeps reports pending for review. Updated WhatsApp forms require publication in Meta before the choice appears in live chat.
+- Added a localhost demo runner with a fresh synthetic database, example reporting areas, temporary reviewer accounts and a rules-based planning brief. Added the hosted demo readiness checklist and the two-phone walkthrough.
+- Verified 183 Python tests with two optional model tests skipped. Chromium checked the public map handoff, wrong and right answers, browser-local completion, and an explicit fictional waste report entering pending review. Hosted phone testing and live WhatsApp, OpenAI and Meshtastic verification remain deployment tasks.

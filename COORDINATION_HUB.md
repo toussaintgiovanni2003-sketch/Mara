@@ -1,5 +1,7 @@
 # CHIP / CHIA / MaRa coordination hub
 
+See [the full demo checklist](DEMO_READINESS.md) for a local synthetic run, community checks and hosted integration requirements.
+
 The hub is a private climate resilience workspace for hazard monitoring, preparedness and response review. Source adapters submit records to a common, versioned-by-deployment API contract. Human reviewers verify or reject source evidence. The agent uses a scoped snapshot of current, verified records and applicable procedure excerpts to draft review tasks. Reviewers can compare equipment staging options and approve a brief for planning. It can prepare a compact warning draft for separate agency authorization and manual handoff.
 
 | Input | Supported now | Boundary |

@@ -9,6 +9,11 @@ from typing import Literal
 from .models import Community, DISASTER_TOPIC_HAZARDS, StrictShape
 
 VERSION = "community-minimization-v1"
+WASTE_DUMPING_PATTERN = (
+    r"(?:illegal\s+dumping|"
+    r"(?:solid\s+)?(?:waste|rubbish|garbage|trash)\s+(?:dumping|(?:was\s+)?dumped)|"
+    r"dump(?:ed|ing)\s+(?:solid\s+)?(?:waste|rubbish|garbage|trash))"
+)
 OBSERVATIONS = (
     ("drainage", re.compile(r"\b(?:clogged|blocked)\s+drains?\b|\b(?:drains?|drainage)\b.{0,28}\b(?:clogged|blocked)\b", re.I)),
     ("road_blockage", re.compile(r"\bblocked\s+(?:roads?|streets?)\b|\b(?:roads?|streets?)\b.{0,28}\b(?:blocked|closed)\b", re.I)),
@@ -21,13 +26,15 @@ OBSERVATIONS = (
     ("heat_impact", re.compile(r"\b(?:heat impact|heat-related (?:closure|disruption)|closed due to (?:extreme )?heat)\b", re.I)),
     ("landslide", re.compile(r"\b(?:landslides?|landslips?|mudslides?)\b", re.I)),
     ("coastal_erosion", re.compile(r"\b(?:coastal|shoreline) erosion\b", re.I)),
+    ("waste_dumping", re.compile(rf"\b{WASTE_DUMPING_PATTERN}\b", re.I)),
 )
 
 NEGATED_OBSERVATION = re.compile(
     r"\b(?:not|never|no|no longer)\s+(?:(?:a|an|any|sign of)\s+)?"
     r"(?:clogged|blocked|closed|flooded|flooding|standing water|wildfires?|bush\s?fires?|forest fires?|"
     r"landslides?|landslips?|mudslides?|coastal erosion|shoreline erosion|"
-    r"heat impact|heat-related (?:closure|disruption)|water (?:service |supply )?(?:outage|disruption|interruption))\b",
+    r"heat impact|heat-related (?:closure|disruption)|water (?:service |supply )?(?:outage|disruption|interruption)|"
+    rf"(?:visible\s+)?{WASTE_DUMPING_PATTERN})\b",
     re.I,
 )
 

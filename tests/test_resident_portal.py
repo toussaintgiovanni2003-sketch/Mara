@@ -42,7 +42,8 @@ def portal(tmp_path, monkeypatch):
         yield client, clock
 
 
-def test_resident_reporting_is_coarse_pending_retry_safe_and_role_scoped(portal):
+@pytest.mark.parametrize("topic", ["water_service_disruption", "waste_dumping"])
+def test_resident_reporting_is_coarse_pending_retry_safe_and_role_scoped(portal, topic):
     client, clock = portal
     assert client.get("/resident").status_code == 200
     public = client.get("/api/resident/config").json()
@@ -56,8 +57,11 @@ def test_resident_reporting_is_coarse_pending_retry_safe_and_role_scoped(portal)
     assert public["web_reporting"] is True
     assert "token_env" not in str(public)
     assert {key: observation_topic(value[1]) for key, value in TOPICS.items()} == {key: key for key in TOPICS}
+    (waste,) = [item for item in public["topics"] if item["id"] == "waste_dumping"]
+    assert waste["team"] == "ema" and waste["agency"] == "Environmental Management Authority"
+    assert waste["agency_url"] == "https://www.ema.co.tt/our-environment/make-a-complaint/"
 
-    payload = {"id": str(uuid4()), "area": "example-district", "topic": "water_service_disruption"}
+    payload = {"id": str(uuid4()), "area": "example-district", "topic": topic}
     url = "/api/resident/report"
     assert client.post(url, json=payload | {"notes": "private profile data"}).status_code == 422
     assert client.post(url, json=payload | {"area": "example-tobago"}).status_code == 422
@@ -73,7 +77,7 @@ def test_resident_reporting_is_coarse_pending_retry_safe_and_role_scoped(portal)
     assert report["source"] == "resident-example"
     assert report["privacy"]["channel"] == "web"
     assert report["external_id"] != payload["id"]
-    assert report["payload"]["topic"] == "water_service_disruption"
+    assert report["payload"]["topic"] == topic
     assert client.get(path).status_code == 401
     assert client.get(path, headers=auth("MARA_HEALTH_REVIEWER_TOKEN")).status_code == 404
     assert client.get("/api/dashboard", headers=auth("MARA_COMMUNITY_REVIEWER_TOKEN")).json()["meshtastic_source"] == "mesh-receiver"

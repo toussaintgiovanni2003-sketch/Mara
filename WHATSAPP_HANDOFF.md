@@ -22,7 +22,7 @@ Preview with fictional answers before publishing. Keep the published numeric Flo
 
 Use the host’s secret store for the Meta App Secret, the webhook verification token and an access token with WhatsApp messaging permission. Keep their values out of chat and Git. In Meta, register `https://mara.example.org/api/webhooks/whatsapp` and subscribe to `messages`. The verification token checks the callback registration, and the App Secret verifies signed message events. [MaRa webhook setup](COORDINATION_HUB.md#enable-whatsapp-community-intake)
 
-The resident website must open from a phone without the Cloud preview sign-in. Route `/resident`, `/static/atlas.css`, `/static/resident.css`, `/static/resident.js` and `/api/resident/config` to the hub. Also route `/api/resident/report` if web reporting is enabled. Keep the reviewer workspace and reviewer APIs private.
+The resident website must open from a phone without the Cloud preview sign-in. Route `/resident`, `/api/resident/config`, and the site's static assets to the hub. Also route `/api/resident/report` if web reporting is enabled and `/api/resident/location` if photo or map location suggestions are enabled. Keep the reviewer workspace and reviewer APIs private.
 
 ## Connect the resident chat
 

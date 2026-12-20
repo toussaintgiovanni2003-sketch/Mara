@@ -95,6 +95,8 @@ async function loadPublicConfig() {
             topics: Array.isArray(settings.topics) ? settings.topics : [],
         };
         for (const area of config.areas) areaSelect.add(new Option(area.label, area.id));
+        const linkedArea = new URLSearchParams(location.search).get("area");
+        if (config.areas.some(area => area.id === linkedArea)) areaSelect.value = linkedArea;
         for (const topic of config.topics) topicSelect.add(new Option(topic.label, topic.id));
         areaSelect.disabled = config.areas.length === 0;
         topicSelect.disabled = config.topics.length === 0;

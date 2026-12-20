@@ -51,6 +51,21 @@ h3 { font-size: 1.08rem; }
 #location-status:not(:empty) { margin-top: .6rem; }
 .status { font-size: .9rem; }
 .status:empty { display: none; }
+.checks { margin-bottom: 1rem; }
+.checks-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
+.checks-heading h2 { margin-bottom: .24rem; }
+.checks-heading p { color: var(--muted); }
+.check-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); gap: .6rem; margin-top: .8rem; }
+.check-choice { justify-content: space-between; text-align: left; }
+.check-choice[aria-pressed="true"] { background: var(--atlas-tint); border-color: var(--atlas-teal); }
+.check-choice small { color: var(--atlas-muted); white-space: nowrap; }
+.check-activity { border-top: 1px solid var(--border); margin-top: .9rem; padding-top: .9rem; }
+.check-activity fieldset { border: 0; padding: 0; margin: 0 0 .7rem; min-width: 0; }
+.check-activity legend { padding: 0; font-weight: 700; }
+.check-answers { display: grid; gap: .35rem; margin-top: .5rem; }
+.check-answers label { display: flex; align-items: baseline; gap: .5rem; font-weight: 500; }
+.check-answers input { width: auto; margin: 0; accent-color: var(--accent); }
+#check-feedback:not(:empty) { margin-top: .55rem; }
 
 label { display: block; font-weight: 650; font-size: .9rem; }
 select, input, textarea { width: 100%; min-width: 0; margin-top: .28rem; padding: .63rem .75rem; border: 1px solid #a6b8c8; border-radius: .45rem; font: inherit; color: var(--ink); background: var(--white); }
